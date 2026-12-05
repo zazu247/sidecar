@@ -107,17 +107,24 @@ class StatelessChat:
         self.calls = 0
 
     def complete(self, system: str, user: str, temperature: float = 0.7,
-                 max_tokens: int = 256) -> Tuple[str, Dict]:
+                 max_tokens: int = 256, extra: Optional[Dict] = None) -> Tuple[str, Dict]:
+        """extra: further request fields (e.g. logprobs); the reply's logprobs,
+        when present, are returned in info["logprobs"]."""
         body = {"model": self.model, "temperature": float(temperature),
                 "max_tokens": int(max_tokens), "stream": False,
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": user}]}
+        if extra:
+            body.update({k: v for k, v in extra.items() if k not in ("messages", "cache_prompt")})
         if self.no_prompt_cache:
             body["cache_prompt"] = False
         info: Dict = {}
         try:
             resp = _http("POST", f"{self.endpoint}/chat/completions", body, timeout=self.timeout)
-            text = (resp.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+            choice = (resp.get("choices") or [{}])[0]
+            text = choice.get("message", {}).get("content") or ""
+            if choice.get("logprobs"):
+                info["logprobs"] = choice["logprobs"]
             if self.no_prompt_cache:
                 cache_n = (resp.get("timings") or {}).get("cache_n")
                 info["cache_n"] = cache_n

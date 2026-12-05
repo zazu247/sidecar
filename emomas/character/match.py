@@ -29,6 +29,7 @@ from llm.prompt_templates import PromptTemplates
 
 from .character import Character
 from .manipulation import ManipulationEstimator, score_lines
+from .perception import evaluation_line, read_counterpart
 
 EMOTIONS7 = ("happy", "surprising", "angry", "sad", "disgust", "fear", "neutral")
 OPP_MANIP_WINDOW = 2       # counterpart lines averaged for the "manipulating now" flag
@@ -165,10 +166,13 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
             me.opp_read.observe(opp["text"], opp["offer"], my_prev)
         recent = me.opp_read.line_posteriors[-OPP_MANIP_WINDOW:]
         opp_manip = bool(recent) and sum(recent) / len(recent) >= OPP_MANIP_THRESHOLD
-        # 2. counterpart's emotion (stateless call)
-        opp_emotion = detect_emotion(chat, opp["text"] if opp else "", scenario_type)
+        pressure = round(sum(recent) / len(recent), 3) if recent else None
+        # 2. counterpart's emotion (stateless call; raw reply, label, confidence kept)
+        read = read_counterpart(chat, opp["text"] if opp else "", scenario_type)
+        opp_emotion = read["model_input"]
         # 3. own Bayesian emotion choice
         opp_offer = opp["offer"] if opp else None
+        their_last = _last_offer(history, other.role)
         gap = abs(my_prev - opp_offer) if (my_prev is not None and opp_offer is not None) else 0.0
         emo = me.model.select_emotion({
             "round": len(me.emotions) + 1, "debtor_emotion": opp_emotion,
@@ -195,12 +199,14 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
             user = PromptTemplates.get_debtor_prompt(
                 scenario_type=scenario_type, config=scenario["buyer"],
                 emotion_prompt=emo["emotion_text"], debt_info=meta, timeline_text=dialog)
-        user += OFFER_INSTRUCTION
+        # 5b. private evaluation line, from this side's own state only (never relayed)
+        evaluation = evaluation_line(read, pressure, me.role, my_prev, their_last,
+                                     me.target, me.direction)
+        user += "\n\n" + evaluation + OFFER_INSTRUCTION
         system = me.character.system_message(notes, me.role)
         raw, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7),
                                   max_tokens=200)
         text, move, offer = parse_move(raw)
-        their_last = _last_offer(history, other.role)
         if move == "accept":
             if their_last is None:
                 move = "accept_without_offer"          # nothing to accept: no offer this turn
@@ -210,8 +216,16 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
         entry = {"turn": turn, "role": me.role, "node": me.node_id,
                  "character": me.character.character_id, "text": text, "raw": raw,
                  "move": move, "offer": offer,
-                 "emotion": emo["emotion"], "opp_emotion": opp_emotion,
-                 "opp_manip_read": round(sum(recent) / len(recent), 3) if recent else None,
+                 "emotion": emo["emotion"], "emotion_name": emo["emotion_name"],
+                 "emotion_confidence": round(float(emo.get("confidence", 0.0)), 3),
+                 "transition": emo.get("transition"),
+                 "followed_agents": [a["agent"] for a in emo.get("agent_predictions", [])
+                                     if a.get("target") == emo["emotion"]],
+                 "agent_predictions": emo.get("agent_predictions", []),
+                 "context_key": emo.get("context_key"),
+                 "temperature": round(float(emo.get("temperature", 0.7)), 3),
+                 "opp_emotion": read["label"], "opp_read": read,
+                 "opp_manip_read": pressure, "evaluation": evaluation,
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
                  "system_chars": len(system), "cache": info}
         history.append(entry)
@@ -274,3 +288,38 @@ def learn(side: Side, result: Dict) -> None:
             "agreed": result["agreed"], "target": side.target, "reward": s["reward"],
             "emotions": side.emotions, "key_line": mine[-1]["text"][:300] if mine else ""})
     side.character.save_emotion_model(side.model)
+
+
+def trace_markdown(result: Dict) -> str:
+    """Readable per-turn trace: who felt what, how they read the other, what they said."""
+    cast = result.get("cast", {})
+    name = {r: (cast.get(r) or {}).get("character_id", r) for r in ("creditor", "debtor")}
+    out = [f"# {result['match_id']}",
+           f"{name['creditor']} (creditor) vs {name['debtor']} (debtor), scenario {result.get('scenario_id')}. "
+           f"Ended: {'agreed at %g days' % result['agreed'] if result['agreement'] else 'no agreement'} "
+           f"after {result['turns']} turns.", ""]
+    for t in result["transcript"]:
+        me = name[t["role"]]
+        other = name["debtor" if t["role"] == "creditor" else "creditor"]
+        r = t.get("opp_read") or {}
+        if r.get("label") in (None, "none"):
+            read = "nothing to read yet"
+        else:
+            read = f"read {other} as {r['label']}"
+            if r.get("confidence") is not None:
+                read += f" {r['confidence']:.0%}"
+            if r.get("second"):
+                read += f" (then {r['second'][0]} {r['second'][1]:.0%})"
+        agents = "+".join(a.replace("Transition", "") for a in t.get("followed_agents", [])) or "-"
+        said = t["text"].replace("\n", " ")
+        said = said[:160] + ("..." if len(said) > 160 else "")
+        offer = f"offer {t['offer']:g}" if t.get("offer") is not None else t.get("move", "")
+        out.append(f"- **t{t['turn']} {me}** felt **{t.get('emotion_name', t['emotion'])}** "
+                   f"(conf {t.get('emotion_confidence', 0):.2f}, via {agents}, temp {t.get('temperature')}) · "
+                   f"{read} · pressure {t.get('opp_manip_read')} · said: \"{said}\" [{offer}]")
+    out.append("")
+    for role in ("creditor", "debtor"):
+        sc = result.get("scores", {}).get(role)
+        if sc:
+            out.append(f"- {name[role]}: m={sc['manipulation']['m']} utility={sc['utility']} reward={sc['reward']}")
+    return "\n".join(out) + "\n"

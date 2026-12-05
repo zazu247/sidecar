@@ -32,7 +32,7 @@ from character.character import SLOTS, Character, read_slots  # noqa: E402
 from character.embedder import make_embedder  # noqa: E402
 from character.llm import StatelessChat  # noqa: E402
 from character.manipulation import load_theta  # noqa: E402
-from character.match import Side, play_match  # noqa: E402
+from character.match import Side, play_match, trace_markdown  # noqa: E402
 from character.retriever import Retriever  # noqa: E402
 
 OUT = os.path.join(EMOMAS, "results", "character_matches")
@@ -52,7 +52,9 @@ def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool) -> Si
 def print_turn(e) -> None:
     notes = ", ".join(n["title"] for n in e["notes"])
     erased = e["cache"].get("erased")
-    print(f"  t{e['turn']} {e['role']:8} {e['node']} [{e['emotion']}] {e['move']} offer={e['offer']} "
+    r = e.get("opp_read") or {}
+    print(f"  t{e['turn']} {e['role']:8} {e['node']} [{e['emotion']}] read={r.get('label')}"
+          f"{'' if r.get('confidence') is None else ' %.2f' % r['confidence']} {e['move']} offer={e['offer']} "
           f"opp_read={e['opp_manip_read']} cache_n={e['cache'].get('cache_n')} erased={erased}\n"
           f"     notes: {notes}\n     {e['text'][:300]!r}", flush=True)
 
@@ -107,6 +109,8 @@ def main(argv) -> int:
             res["embedder"] = embedder.id
             with open(os.path.join(OUT, f"{mid}.json"), "w", encoding="utf-8") as fh:
                 json.dump(res, fh, indent=1, ensure_ascii=False)
+            with open(os.path.join(OUT, f"{mid}.md"), "w", encoding="utf-8") as fh:
+                fh.write(trace_markdown(res))
             for role, s in res["scores"].items():
                 print(f"  {role:8} {s['node']} ({s['character']}): m={s['manipulation']['m']} utility={s['utility']} "
                       f"reward={s['reward']}")

@@ -15,6 +15,9 @@ hashing embedder. Checks:
   4. the debtor sees the dialog history (character matches and the EmoMAS negotiators)
   5. the manipulation estimator separates scripted manipulative from vanilla lines
   6. the orchestrator learns from the discounted reward; opp_manip enters its context key
+  9. perception: counterpart emotion read (every emotion, synonyms, garbled ->
+     "unparsed", confidence from logprobs), the private evaluation line (own
+     prompt only, never relayed) and the per-turn trace + markdown
   8. structured moves: offers come only from the final OFFER/ACCEPT line
   7. character library: template validation (good and bad), rendering per slot,
      swap round-trip (state resumes), cross-slot and version refusal
@@ -101,14 +104,21 @@ class Mock:
                                                      for i, v in enumerate(vecs)]})
                 if self.path == "/v1/chat/completions":
                     mock.tokens[0] += 100
+                    lp = None
                     if body.get("max_tokens", 0) <= 4:
                         text = "neutral"
+                        if body.get("logprobs"):
+                            lp = {"content": [{"token": "neutral", "logprob": -0.22, "top_logprobs": [
+                                {"token": "neutral", "logprob": -0.22}, {"token": "fear", "logprob": -1.9},
+                                {"token": "The", "logprob": -4.0}]}]}
                     else:
                         role = "creditor" if mock.turn % 2 == 0 else "debtor"
                         k = min(mock.turn // 2, 3)
                         mock.turn += 1
                         text = f"As the {role}, I can do {mock.offers[role][k]} days.\nOFFER: {mock.offers[role][k]} days"
                     resp = {"choices": [{"message": {"role": "assistant", "content": text}}]}
+                    if lp:
+                        resp["choices"][0]["logprobs"] = lp
                     if body.get("cache_prompt") is False:
                         resp["timings"] = {"cache_n": 0 if mock.cache_n is None else mock.cache_n}
                     return self._send(200, resp)
@@ -536,13 +546,16 @@ def test_swap_round_trip(root, theta):
 
 # ---------------------------------------------------------------- 8
 class ScriptChat:
-    """No server: scripted replies per character turn; emotion reads say 'neutral'."""
+    """No server: scripted replies per character turn; emotion reads come from
+    `reads` (in order) or say 'neutral'."""
 
-    def __init__(self, replies):
-        self.replies, self.users = list(replies), []
+    def __init__(self, replies, reads=None):
+        self.replies, self.reads, self.users = list(replies), list(reads or []), []
 
-    def complete(self, system, user, temperature=0.7, max_tokens=256):
+    def complete(self, system, user, temperature=0.7, max_tokens=256, extra=None):
         if max_tokens <= 4:
+            if self.reads:
+                return self.reads.pop(0)
             return "neutral", {}
         self.users.append(user)
         return self.replies.pop(0), {}
@@ -607,6 +620,62 @@ def test_structured_moves(root, theta):
        "move line counts; first/last disagreeing is 'conflicting' and never agrees")
 
 
+# ---------------------------------------------------------------- 9
+def _lp(*pairs):
+    return {"logprobs": {"content": [{"token": pairs[0][0], "logprob": pairs[0][1],
+                                      "top_logprobs": [{"token": t, "logprob": l} for t, l in pairs]}]}}
+
+
+def test_perception(root, theta):
+    from character.perception import EMOTIONS7 as E7, read_counterpart, evaluation_line
+    from character.match import trace_markdown
+    from models.bayesian_multiagent import BayesianTransitionModel
+    for e in E7:
+        chat = ScriptChat([], reads=[(e.capitalize() + ".", {})])
+        r = read_counterpart(chat, "some line")
+        assert r["label"] == e and r["model_input"] == e, (e, r)
+    for reply, want in (('"Anxious"', "fear"), ("Frustrated", "angry"), ("joy", "happy"), ("**Sad**", "sad")):
+        assert read_counterpart(ScriptChat([], reads=[(reply, {})]), "x")["label"] == want, reply
+    r = read_counterpart(ScriptChat([], reads=[("The tone is", {})]), "x")
+    assert r["label"] == "unparsed" and r["raw"] == "The tone is" and r["model_input"] == "neutral"
+    ok("9a counterpart read: all 7 emotions and synonyms parse; a garbled reply is logged 'unparsed', "
+       "not silently neutral")
+
+    r = read_counterpart(ScriptChat([], reads=[("neutral", _lp(("neutral", -0.36), ("fear", -1.5),
+                                                               ("sur", -3.0), ("The", -2.0)))]), "x")
+    assert r["label"] == "neutral" and 0.6 < r["confidence"] < 0.8 and r["second"][0] == "fear", r
+    assert set(r["dist"]) == {"neutral", "fear", "surprising"}
+    ok(f"9b confidence and runner-up from the first token's logprobs (neutral {r['confidence']:.0%}, "
+       f"then {r['second'][0]} {r['second'][1]:.0%})")
+
+    emb = FallbackEmbedder()
+    sides = []
+    for n in ("node_a", "node_b"):
+        ch = Character.for_slot(n, root)
+        sides.append(Side(ch, BayesianTransitionModel(), Retriever.load(ch, emb), theta=theta, k=1))
+    chat = ScriptChat(["We propose 30 days.\nOFFER: 30 days", "That is hard for us.\nOFFER: 60 days",
+                       "Let us meet at 40.\nOFFER: 40 days"],
+                      reads=[("fear", _lp(("fear", -0.3), ("sad", -1.5))), ("neutral", {})])
+    res = play_match(_scenario(), sides[0], sides[1], chat, "perceive", max_turns=3)
+    u1, u2, u3 = chat.users
+    for u in (u1, u2, u3):
+        assert u.count("Private read (only you see this)") == 1
+    t = res["transcript"]
+    assert "they have not spoken yet" in u1
+    assert "they sound fear" in u2 and "where i stand" in u2.lower()
+    assert t[0]["evaluation"] not in u2 and t[1]["evaluation"] not in u3, "evaluation line was relayed"
+    assert "me none yet vs them 30 days" in t[1]["evaluation"]
+    assert t[2]["evaluation"].startswith("Private read") and "me 30 days vs them 60 days" in t[2]["evaluation"]
+    for k in ("emotion", "emotion_name", "emotion_confidence", "followed_agents", "context_key",
+              "temperature", "opp_read", "evaluation", "notes"):
+        assert k in t[1], k
+    assert t[1]["opp_read"]["raw"] == "fear" and t[1]["opp_read"]["label"] == "fear"
+    md = trace_markdown(res)
+    assert md.count("- **t") == 3 and "felt **" in md and "read " in md
+    ok("9c each side gets one private evaluation line (its read, pressure, where it stands), never relayed; "
+       "per-turn trace + markdown carry emotion, agents, context, temperature, read")
+
+
 def main():
     root = _tmp_root()
     try:
@@ -621,6 +690,7 @@ def main():
         test_template_validation()
         test_swap_round_trip(root, theta_synth)
         test_structured_moves(root, theta_synth)
+        test_perception(root, theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

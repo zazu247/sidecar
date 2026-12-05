@@ -287,6 +287,9 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
     for fname in sorted(new_files):
         src = os.path.join(MATCH_OUT, fname)
         shutil.copy2(src, os.path.join(out_dir, fname))
+        md = src[:-5] + ".md"                      # readable per-turn trace, if written
+        if os.path.exists(md):
+            shutil.copy2(md, os.path.join(out_dir, os.path.basename(md)))
         with open(src, "r", encoding="utf-8") as fh:
             res = json.load(fh)
         rnd = re.search(r"_r(\d+)_", res.get("match_id", ""))
