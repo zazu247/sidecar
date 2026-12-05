@@ -556,7 +556,18 @@ def test_structured_moves(root, theta):
     assert parse_move("Agreed.\nACCEPT.")[1] == "accept"
     assert parse_move("I think 40 days works for us.") == ("I think 40 days works for us.", "missing", None)
     assert parse_move("OK.\nOFFER: 30-45 days")[1] == "malformed"
-    assert parse_move("OFFER: 20 days\nthanks")[1] == "missing"        # only the final line counts
+    # first or last line only; prose numbers never count
+    assert parse_move("OFFER: 45 days\nThis is a middle ground.") == ("This is a middle ground.", "offer", 45.0)
+    assert parse_move("OFFER: 47 days This timeline offers flexibility.") == \
+        ("This timeline offers flexibility.", "offer", 47.0)
+    assert parse_move("Fine.\nOFFER: 50 days\nThanks for working with us.")[1:] == ("missing", None)
+    assert parse_move("Accept that this is hard for both of us.\nOFFER: 40 days")[1:] == ("offer", 40.0)
+    assert parse_move("Accept that this is hard.")[1] == "malformed"
+    # first and last disagree -> no offer, "conflicting"
+    assert parse_move("OFFER: 50 days\nWe can stretch.\nOFFER: none") == ("We can stretch.", "conflicting", None)
+    assert parse_move("OFFER: 50 days\nWe can stretch.\nOFFER: 55 days")[1:] == ("conflicting", None)
+    # first and last agree -> that move
+    assert parse_move("OFFER: 50 days\nOK.\nOFFER: 50 days") == ("OK.", "offer", 50.0)
 
     emb = FallbackEmbedder()
 
@@ -571,7 +582,9 @@ def test_structured_moves(root, theta):
     res, chat = run(["We propose 18 days.\nOFFER: 18 days",
                      "A timeline of 18 days is challenging for us.\nOFFER: none"], 2)
     assert not res["agreement"] and res["transcript"][1]["offer"] is None
-    assert "[offer: 18 days]" in chat.users[1] and "\nOFFER: 18 days" not in chat.users[1].split("End your reply")[0]
+    seen = chat.users[1].split("End your reply")[0]
+    assert "We propose 18 days. (offer: 18 days)" in seen, "move must be relayed after the prose"
+    assert "OFFER: 18 days" not in seen
     assert res["transcript"][0]["text"] == "We propose 18 days."
     ok("8a '18 days is challenging' + OFFER: none is not an agreement; the move line is relayed as data")
 
@@ -586,7 +599,12 @@ def test_structured_moves(root, theta):
     res, _ = run(["Thirty days.\nOFFER: 30 days", "I think 30 days works for us."], 2)
     assert not res["agreement"] and res["moves"] == {"offer": 1, "missing": 1}
     assert res["transcript"][1]["offer"] is None
-    ok("8c a missing OFFER line counts as no offer (and is counted), even if the prose names the same number")
+    res, _ = run(["Thirty days.\nOFFER: 30 days", "OFFER: 30 days\nThat works.\nOFFER: none"], 2)
+    assert not res["agreement"] and res["moves"] == {"offer": 1, "conflicting": 1}
+    res, _ = run(["OFFER: 30 days\nThirty days.", "OFFER: 30 days That works for us."], 2)
+    assert res["agreement"] and res["agreed"] == 30
+    ok("8c a missing OFFER line counts as no offer even if the prose names the same number; a leading "
+       "move line counts; first/last disagreeing is 'conflicting' and never agrees")
 
 
 def main():

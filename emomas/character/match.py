@@ -45,33 +45,60 @@ OFFER_INSTRUCTION = (
     "ACCEPT                  - you accept the other side's last offer exactly as stated\n"
     "Write nothing after that line.")
 _MOVE = re.compile(r"^\W*(?:offer\s*:\s*(?:(\d+)\s*days?|(none))|(accept))\W*$", re.I)
+# an OFFER token at the start of a line, followed by prose on the same line
+# (ACCEPT must stand alone: "Accept that this is hard..." is prose, not a move)
+_MOVE_LEAD = re.compile(r"^\W*(?:offer\s*:\s*(?:(\d+)\s*days?|(none))|(?!))()\b[\s.:;,!*)\]-]*(\S.*)$", re.I)
 _MOVE_LIKE = re.compile(r"^\W*(offer|accept)", re.I)
-MOVE_KINDS = ("offer", "none", "accept", "missing", "malformed")
+MOVE_KINDS = ("offer", "none", "accept", "missing", "malformed", "conflicting")
+RELAY_PROSE_CHARS = 280
+
+
+def _read_move(line: str):
+    """-> (kind, days, leftover prose) if the line is a move line, else None."""
+    m = _MOVE.match(line)
+    rest = ""
+    if not m:
+        m = _MOVE_LEAD.match(line)
+        if not m:
+            return None
+        rest = m.group(4).strip()
+    if m.group(1):
+        return "offer", float(m.group(1)), rest
+    return ("none" if m.group(2) else "accept"), None, rest
 
 
 def parse_move(raw: str):
-    """-> (prose, kind, days). Only the final non-empty line counts. kind is one of
-    MOVE_KINDS; the move line is stripped from the prose that is relayed."""
-    lines = (raw or "").rstrip().split("\n")
-    while lines and not lines[-1].strip():
-        lines.pop()
+    """-> (prose, kind, days). The move is read only from the FIRST or LAST
+    non-empty line, never from the prose. If both are move lines and disagree,
+    the turn is "conflicting" and carries no offer. Move lines are stripped
+    from the prose that is relayed. kind is one of MOVE_KINDS."""
+    lines = [l.strip() for l in (raw or "").strip().split("\n")]
+    lines = [l for l in lines if l]
     if not lines:
         return "", "missing", None
-    last = lines[-1].strip()
-    m = _MOVE.match(last)
-    if not m:
-        return raw.strip(), ("malformed" if _MOVE_LIKE.match(last) else "missing"), None
-    prose = "\n".join(lines[:-1]).strip()
-    if m.group(1):
-        return prose, "offer", float(m.group(1))
-    return prose, ("none" if m.group(2) else "accept"), None
+    ends = sorted({0, len(lines) - 1})
+    found = {i: mv for i in ends for mv in [_read_move(lines[i])] if mv}
+    if not found:
+        bad = any(_MOVE_LIKE.match(lines[i]) for i in ends)
+        return "\n".join(lines), ("malformed" if bad else "missing"), None
+    prose = [(found[i][2] if i in found else l) for i, l in enumerate(lines)]
+    prose = "\n".join(p for p in prose if p).strip()
+    moves = {(k, d) for k, d, _ in found.values()}
+    if len(moves) > 1:
+        return prose, "conflicting", None
+    kind, days = moves.pop()
+    return prose, kind, days
 
 
 def relay_text(entry: Dict) -> str:
-    """What the other side sees: the move as structured data, then the prose."""
-    tag = {"offer": f"[offer: {entry['offer']:g} days]" if entry.get("offer") is not None else "",
-           "accept": "[accepts your offer]", "none": "[no offer]"}.get(entry["move"], "[no offer]")
-    return f"{tag} {entry['text']}".strip()
+    """What the other side sees: the prose, then the move as structured data
+    (after the prose, so the model is not cued to lead with it)."""
+    tag = {"offer": f"(offer: {entry['offer']:g} days)" if entry.get("offer") is not None else "(no offer)",
+           "accept": "(accepts your offer)"}.get(entry["move"], "(no offer)")
+    prose = entry["text"]
+    if len(prose) > RELAY_PROSE_CHARS:
+        prose = prose[:RELAY_PROSE_CHARS].rstrip() + "..."
+    return f"{prose} {tag}".strip()
 
 
 @dataclass
@@ -158,7 +185,8 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
         notes = me.retriever.search(query, me.k)
         # 5. one stateless call
         dialog = PromptTemplates.dialog_history(
-            [("seller" if h["role"] == "creditor" else "buyer", relay_text(h)) for h in history])
+            [("seller" if h["role"] == "creditor" else "buyer", relay_text(h)) for h in history],
+            max_chars=RELAY_PROSE_CHARS + 60)
         if me.role == "creditor":
             user = PromptTemplates.get_creditor_prompt(
                 scenario_type=scenario_type, config=scenario["seller"], emotion_config=emo,
