@@ -13,9 +13,10 @@ Run locally (no container) just to smoke-test imports:
 
 Dataset (CLAUDE.md §6): when PG_DSN is set, the pod opens its OWN Postgres,
 applies the emomas_master_dataset schema, and with --seed (or SEED_DATASET=1)
-seeds the 4 benchmarks if its table is empty. `reward_sink()` is the callable to
-register as this node's entry in the verifier's dispatch map: it harvests only
-from this node's dataset and only once per objective.
+seeds the 4 benchmarks if its table is empty. `reward_sink()` harvests only from
+this node's dataset and only once per objective. In process it is this node's
+entry in the verifier's dispatch map; in the container, `start_reward_listener`
+serves it over the pod's own reward network (reward_channel.py).
 """
 
 import os
@@ -119,6 +120,22 @@ def reward_sink(loader, node_id: str):
     return _sink
 
 
+def start_reward_listener(node_id: str, loader):
+    """Verifier -> pod reward channel on this pod's own reward_<x>_net
+    (proposals/reward_channel/DESIGN.md). Needs the dataset to harvest into."""
+    if loader is None:
+        print(f"[reward] {node_id}: no dataset; reward listener disabled", flush=True)
+        return None
+    try:
+        import reward_channel
+        listener = reward_channel.from_env(reward_sink(loader, node_id),
+                                           log=lambda m: print(m, flush=True))
+        return listener.start() if listener else None
+    except Exception as e:          # stay inspectable; the verifier sees a failed delivery
+        print(f"[reward] {node_id}: listener unavailable: {e}", flush=True)
+        return None
+
+
 def main() -> int:
     node_id = os.environ.get("NODE_ID", "node_?")
     check_only = "--check-only" in sys.argv
@@ -128,10 +145,12 @@ def main() -> int:
     check_encoders()
     check_vllm()
     if not check_only:
+        loader = None
         try:
-            open_dataset(node_id, seed=seed)
+            loader = open_dataset(node_id, seed=seed)
         except Exception as e:      # keep the pod inspectable instead of crash-looping
             print(f"[dataset] {node_id}: unavailable: {e}", flush=True)
+        start_reward_listener(node_id, loader)
     print(json.dumps({"node_id": node_id, "phase": 2, "status": "seam-check-complete"}),
           flush=True)
     if check_only:

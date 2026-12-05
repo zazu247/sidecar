@@ -12,6 +12,7 @@ Covers:
   - replay / out-of-order rejection over the socket
   - stale timestamps, wrong dimension, NaN and garbage frames dropped
   - replay after a receiver restart; sender sequence survives a restart
+  - listener binds its upstream in-link address (RING_UPSTREAM_HOST)
 """
 
 import os
@@ -178,11 +179,31 @@ async def socket_loop_test():
     await A.stop(); await B.stop(); await C.stop()
 
 
+def listen_host_test():
+    """The listener binds to its in-link (RING_UPSTREAM_HOST), not 0.0.0.0."""
+    from ring import config as rc
+    saved = {k: os.environ.pop(k, None) for k in ("RING_LISTEN_HOST", "RING_UPSTREAM_HOST")}
+    try:
+        assert rc._listen_host() == "0.0.0.0"                  # local tests: unchanged
+        os.environ["RING_UPSTREAM_HOST"] = "127.0.0.1"
+        assert rc._listen_host() == "127.0.0.1"                # address facing the upstream peer
+        os.environ["RING_LISTEN_HOST"] = "127.0.0.2"
+        assert rc._listen_host() == "127.0.0.2"                # explicit override wins
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+    print("  listen host: upstream in-link address; explicit override; 0.0.0.0 default  OK")
+
+
 def main():
     np.random.seed(0)
     pure_tests()
+    listen_host_test()
     asyncio.run(socket_loop_test())
-    print("PHASE 3 OK: ring round-trips, HMAC enforced, replay blocked, vectors only.")
+    print("PHASE 3 OK: ring round-trips, HMAC enforced, replay blocked, vectors only, "
+          "in-link-only listener.")
     return 0
 
 

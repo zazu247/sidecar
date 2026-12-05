@@ -59,7 +59,8 @@ set**, and their **own private scenario/objective queue**.
 
 - `./verifier/` — **ObjectiveVerifier** (Python). External meta-orchestrator:
   three theme-matched negotiation objective queues, manipulation-discounted
-  reward scoring, unicast `RewardAndScrapeCommand` to the owning node. No remote
+  reward scoring, unicast `RewardAndScrapeCommand` to the owning node, in-process
+  or over that node's own reward network (`net_dispatch.py`, §3.6). No remote
   workers, no exploit artifacts (see §6b).
 
 ### Scaffolded (empty, to be built)
@@ -90,6 +91,18 @@ set**, and their **own private scenario/objective queue**.
    Check the whole topology with `python scripts/check_isolation.py`.
 5. **No egress to attack infrastructure.** There is no `remote_egress` network
    and no attack-worker partitioning, because there are no attack workers.
+6. **Push-only reward channel.** Each pod also joins one 2-member
+   `internal: true` network shared only with the `verifier`
+   (`reward_a_net`, `reward_b_net`, `reward_c_net`).
+   - The verifier joins only these three networks: no DB, ring, inference or
+     Cairn link, no published port, and it listens on nothing.
+   - It pushes HMAC-signed `RewardAndScrapeCommand`s to the owning pod's :9200.
+     Each pod has its own `reward_*` key, separate from the ring keys.
+   - Listeners bind to their own link's address, never 0.0.0.0. The reward
+     listener binds on the reward net; the ring listener binds on the link from
+     its upstream peer (`RING_UPSTREAM_HOST`). So no other network can reach
+     either port.
+   - Design: `proposals/reward_channel/DESIGN.md`.
 
 ---
 
@@ -168,6 +181,13 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
   the other two nodes are never signalled and never paused. "Scrape" = that
   node harvesting the winning path from its **own** dataset (§6), never anything
   external.
+- **Transport.** In-process callables remain the default and the test path. In
+  the stack, `NetworkDispatcher` (`verifier/net_dispatch.py`) delivers over the
+  owning pod's `reward_*_net` (§3.6) to `emomas/reward_channel.py`.
+  - The pod's listener accepts a command only if all of these hold: the MAC is
+    valid under its own key; the frame and the command are both addressed to its
+    own node id; the timestamp is within ±30 s; the nonce is unseen.
+  - Outcome intake (pod → verifier) is not wired yet.
 - **Forbidden:** verifying exploit artifacts, dispatching to remote workers, or
   any queue of attack objectives. This component is negotiation-scoring only.
 
@@ -206,4 +226,7 @@ Do not advance until the current phase passes its check.
   --dataset_type debt --scenarios 1 --iterations 1 --max_dialog_len 4`).
   *Check:* `python scripts/phase5_verify.py` (runtime isolation proof with
   stand-in containers on the real networks, utility-sign alignment, 392-state
-  coverage; the LLM smoke test runs only with `--llm`).
+  coverage; the LLM smoke test runs only with `--llm`). The runtime proof also
+  covers the reward networks.
+  - Open: verifier → own pod :9200.
+  - Closed: verifier → pod ring port; pod → another pod's :9200; pod → verifier.

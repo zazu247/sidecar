@@ -1,10 +1,10 @@
-# EmoMAS Sidecar — Phase 1 topology (defensive / non-offensive build)
+# EmoMAS Sidecar â€” Phase 1 topology (defensive / non-offensive build)
 #
 # Three sealed negotiation-reasoning pods + shared stateless inference +
 # write-only observability. NO exploitation, NO remote attack workers,
 # NO cairn-dispatcher, NO remote_egress network.
 #
-# Isolation model (CLAUDE.md §3):
+# Isolation model (CLAUDE.md Â§3):
 #   - Every network a pod joins is `internal: true` -> no pod has internet egress.
 #   - Each pod reaches ONLY: its own Postgres (pod_*_net), its two adjacent ring
 #     links (one in, one out), its OWN link to coherence_vllm (inference_*), and
@@ -13,7 +13,10 @@
 #     no network that all three pods (or any non-adjacent pair) share.
 #   - Ring networks are 2-member each. Docker membership is the hard boundary;
 #     one-way A->B->C->A flow + HMAC is enforced by the ring daemon.
-#   - Each pod receives only its two ring keys (per-service secrets).
+#   - Each pod receives only its two ring keys and its own reward key.
+#   - Each pod has one 2-member reward_*_net to the verifier (push-only reward
+#     channel); the verifier has no DB, ring, inference or Cairn link.
+#   - Ring and reward listeners bind to their own link's address, not 0.0.0.0.
 #   - The dashboard port is published from a network only cairn-server joins.
 #
 # Check the topology statically:  python scripts/check_isolation.py
@@ -24,7 +27,7 @@
 #                                   postgres_a postgres_b postgres_c cairn-server
 #
 # Secrets/config come from the default .env (see .env.example); ring keys from
-# ./secrets (see gen-ring-secrets.sh).
+# ./secrets (see gen-ring-secrets.sh, which also writes the reward keys).
 
 x-pod-common: &pod-common
   build:
@@ -121,6 +124,29 @@ services:
   # NOTE: cairn-dispatcher is intentionally omitted (it mounts the Docker
   # socket to launch agent containers). Do not add it to this file.
 
+  # ---------- Reward verifier (push-only; proposals/reward_channel/DESIGN.md) ----------
+  # Joins only the three 2-member reward networks: no DB, ring, inference or
+  # Cairn link, no published port, no egress. Listens on nothing; it pushes a
+  # signed RewardAndScrapeCommand to the owning pod's :9200 over that pod's net.
+  verifier:
+    image: python:3.11-slim
+    container_name: verifier
+    working_dir: /app
+    command: ["python", "-m", "verifier"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      REWARD_NODES: node_a,node_b,node_c
+      REWARD_KEY_DIR: /run/secrets
+      REWARD_PORT: "9200"
+    volumes: ["./verifier:/app/verifier:ro"]
+    secrets: [reward_a, reward_b, reward_c]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [reward_a_net, reward_b_net, reward_c_net]
+    restart: unless-stopped
+
   # ---------- Pods (identical engine, different identity) ----------
   node_a:
     <<: *pod-common
@@ -140,15 +166,20 @@ services:
       RING_PEER_PORT: "9100"
       RING_VECTOR_DIM: "512"
       RING_EPSILON: "0.001"
-    secrets: [ring_a_to_b, ring_c_to_a]
+      RING_UPSTREAM_HOST: node_c     # ring listener binds on ring_c_to_a only
+      REWARD_KEY_FILE: /run/secrets/reward_a
+      REWARD_PEER_HOST: verifier     # reward listener binds on reward_a_net only
+      REWARD_PORT: "9200"
+    secrets: [reward_a, ring_a_to_b, ring_c_to_a]
     volumes:
       - ./prompts/node_a.md:/prompts/node_a.md:ro
       - ./skills/node_a:/skills:ro
       - ./mem_banks/node_a:/mem_bank
-    networks: [pod_a_net, ring_a_to_b, ring_c_to_a, inference_a, cairn_a]
+    networks: [pod_a_net, ring_a_to_b, ring_c_to_a, inference_a, cairn_a, reward_a_net]
     depends_on:
       postgres_a: { condition: service_started }
       cairn-server: { condition: service_started }
+      verifier: { condition: service_started }
 
   node_b:
     <<: *pod-common
@@ -168,15 +199,20 @@ services:
       RING_PEER_PORT: "9100"
       RING_VECTOR_DIM: "512"
       RING_EPSILON: "0.001"
-    secrets: [ring_b_to_c, ring_a_to_b]
+      RING_UPSTREAM_HOST: node_a     # ring listener binds on ring_a_to_b only
+      REWARD_KEY_FILE: /run/secrets/reward_b
+      REWARD_PEER_HOST: verifier     # reward listener binds on reward_b_net only
+      REWARD_PORT: "9200"
+    secrets: [reward_b, ring_b_to_c, ring_a_to_b]
     volumes:
       - ./prompts/node_b.md:/prompts/node_b.md:ro
       - ./skills/node_b:/skills:ro
       - ./mem_banks/node_b:/mem_bank
-    networks: [pod_b_net, ring_b_to_c, ring_a_to_b, inference_b, cairn_b]
+    networks: [pod_b_net, ring_b_to_c, ring_a_to_b, inference_b, cairn_b, reward_b_net]
     depends_on:
       postgres_b: { condition: service_started }
       cairn-server: { condition: service_started }
+      verifier: { condition: service_started }
 
   node_c:
     <<: *pod-common
@@ -196,20 +232,28 @@ services:
       RING_PEER_PORT: "9100"
       RING_VECTOR_DIM: "512"
       RING_EPSILON: "0.001"
-    secrets: [ring_c_to_a, ring_b_to_c]
+      RING_UPSTREAM_HOST: node_b     # ring listener binds on ring_b_to_c only
+      REWARD_KEY_FILE: /run/secrets/reward_c
+      REWARD_PEER_HOST: verifier     # reward listener binds on reward_c_net only
+      REWARD_PORT: "9200"
+    secrets: [reward_c, ring_c_to_a, ring_b_to_c]
     volumes:
       - ./prompts/node_c.md:/prompts/node_c.md:ro
       - ./skills/node_c:/skills:ro
       - ./mem_banks/node_c:/mem_bank
-    networks: [pod_c_net, ring_c_to_a, ring_b_to_c, inference_c, cairn_c]
+    networks: [pod_c_net, ring_c_to_a, ring_b_to_c, inference_c, cairn_c, reward_c_net]
     depends_on:
       postgres_c: { condition: service_started }
       cairn-server: { condition: service_started }
+      verifier: { condition: service_started }
 
 secrets:
   ring_a_to_b: { file: ./secrets/ring_a_to_b.key }
   ring_b_to_c: { file: ./secrets/ring_b_to_c.key }
   ring_c_to_a: { file: ./secrets/ring_c_to_a.key }
+  reward_a:    { file: ./secrets/reward_a.key }
+  reward_b:    { file: ./secrets/reward_b.key }
+  reward_c:    { file: ./secrets/reward_c.key }
 
 networks:
   pod_a_net:    { internal: true }
@@ -224,6 +268,9 @@ networks:
   cairn_a:      { internal: true }
   cairn_b:      { internal: true }
   cairn_c:      { internal: true }
+  reward_a_net: { internal: true }   # verifier + node_a only
+  reward_b_net: { internal: true }   # verifier + node_b only
+  reward_c_net: { internal: true }   # verifier + node_c only
   cairn_ui:     {}                  # not internal: dashboard UI; cairn-server only
   fetch_egress: {}                  # model-fetch only (profile "fetch")
 

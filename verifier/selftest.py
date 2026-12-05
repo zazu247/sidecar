@@ -7,6 +7,8 @@ Covers:
   - per-node queue isolation (a node cannot pull another's objective)
   - unicast: reward reaches ONLY the owning node
   - cross-node completion attempt is rejected
+  - reward channel (network): valid delivery; tampered MAC, wrong node,
+    stale timestamp and replayed nonce are rejected before the sink
 """
 
 import os
@@ -85,12 +87,74 @@ def test_cross_node_rejected():
     print("  cross-node completion rejected (both completer and spoofed outcome)  OK")
 
 
+def test_reward_channel():
+    """Verifier -> pod network channel over a real local socket
+    (proposals/reward_channel/DESIGN.md). The pod side is emomas/reward_channel.py."""
+    import dataclasses
+    import json
+    import time
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "emomas"))
+    import reward_channel as rc
+    from verifier import RewardAndScrapeCommand, NetworkDispatcher, DeliveryError
+    from verifier.net_dispatch import sign_command, send_frame
+
+    key_a, key_b = b"k" * 32, b"j" * 32
+    got = []
+    listener = rc.RewardListener("node_a", key_a, lambda cmd: got.append(cmd) or {"reason": "harvested"},
+                                 "127.0.0.1", 0, max_skew_ms=30_000, log=lambda m: None).start()
+    host, port = listener.address
+    try:
+        # valid delivery, end to end through the verifier's network dispatch
+        disp = NetworkDispatcher({"node_a": (host, port, key_a)})
+        v = ObjectiveVerifier(node_ids=("node_a",), dispatch=disp.sinks())
+        v.add_objective(Objective("a1", "node_a", "anchoring", "debt", 0, 100.0, "lower_is_better"))
+        v.pull("node_a")
+        sent = v.complete("node_a", Outcome("a1", "node_a", True, 70.0, 0.0, winning_scenario_id="row#7"))
+        assert len(got) == 1 and got[0].objective_id == "a1" and got[0].node_id == "node_a"
+        assert got[0].harvest is True and got[0].winning_scenario_id == "row#7"
+        assert abs(got[0].reward - sent.reward) < 1e-12
+
+        cmd = RewardAndScrapeCommand("node_a", "a2", 0.3, 0.3, True, "row#8")
+
+        def expect(frame, reason):
+            reply = send_frame(host, port, frame)
+            assert reply == {"ok": False, "reason": reason}, (reason, reply)
+
+        # tampered MAC: change a field after signing
+        body = json.loads(sign_command(cmd, key_a))
+        body["cmd"]["reward"] = 1.0
+        expect(rc.canonical(body), "bad mac")
+        # another pod's key is also a bad MAC here
+        expect(sign_command(cmd, key_b), "bad mac")
+        # wrong node: correctly signed with node_a's key, but addressed to node_b
+        expect(sign_command(dataclasses.replace(cmd, node_id="node_b"), key_a), "wrong node")
+        # stale timestamp (60 s old, window 30 s)
+        expect(sign_command(cmd, key_a, now_ms=int(time.time() * 1000) - 60_000), "stale timestamp")
+        # replayed nonce: first copy accepted, the identical second copy refused
+        frame = sign_command(cmd, key_a)
+        assert send_frame(host, port, frame)["ok"] is True
+        expect(frame, "replayed nonce")
+        assert len(got) == 2, "a rejected frame reached the sink"
+
+        # the dispatcher refuses to route a command to a node it is not for
+        try:
+            disp.deliver("node_a", dataclasses.replace(cmd, node_id="node_b"))
+            raise AssertionError("misrouted command was NOT refused")
+        except DeliveryError:
+            pass
+    finally:
+        listener.stop()
+    print("  reward channel: valid delivery; bad MAC, wrong node, stale, replay rejected  OK")
+
+
 def main():
     test_utility_signs()
     test_manipulation_discount()
     test_queue_isolation_and_unicast()
     test_cross_node_rejected()
-    print("VERIFIER OK: utility signs, manipulation discount, queue isolation, unicast.")
+    test_reward_channel()
+    print("VERIFIER OK: utility signs, manipulation discount, queue isolation, unicast, "
+          "reward channel.")
     return 0
 
 

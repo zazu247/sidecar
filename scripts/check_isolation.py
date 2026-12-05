@@ -1,5 +1,5 @@
 """
-Static isolation check for docker-compose.sidecar.yml (CLAUDE.md §3, Phase 5).
+Static isolation check for docker-compose.sidecar.yml (CLAUDE.md Â§3, Phase 5).
 
 Renders the compose file with `docker compose config --format json` (dummy
 values for required env vars, so no .env is needed) and asserts:
@@ -11,13 +11,17 @@ values for required env vars, so no .env is needed) and asserts:
   4. each pod mounts only its own ring keys and its own prompt/skills/memory;
   5. no service mounts the Docker socket, and there is no dispatcher /
      remote_egress / attack-worker service;
-  6. published ports are bound to localhost and only on cairn-server.
+  6. published ports are bound to localhost and only on cairn-server;
+  7. the verifier joins only the three 2-member internal reward_*_net networks
+     and mounts only the reward keys; each pod's ring listener binds its in-link
+     (RING_UPSTREAM_HOST) and its reward listener its reward net.
 
 Usage:  python scripts/check_isolation.py [path/to/compose.yml]
         python scripts/check_isolation.py --runtime   # also probe a running stack
 
 --runtime runs `docker exec <pod> python -c socket.connect(...)` for every pod
-against every other pod and database, and expects success only where allowed.
+against every other pod, database and the verifier (and from the verifier to each
+pod), and expects success only where allowed.
 Exit status 0 = all checks pass.
 """
 
@@ -32,9 +36,15 @@ DBS = {"node_a": "postgres_a", "node_b": "postgres_b", "node_c": "postgres_c"}
 RING = {("node_a", "node_b"): "ring_a_to_b",
         ("node_b", "node_c"): "ring_b_to_c",
         ("node_a", "node_c"): "ring_c_to_a"}
-KEYS = {"node_a": {"ring_a_to_b", "ring_c_to_a"},
-        "node_b": {"ring_b_to_c", "ring_a_to_b"},
-        "node_c": {"ring_c_to_a", "ring_b_to_c"}}
+KEYS = {"node_a": {"ring_a_to_b", "ring_c_to_a", "reward_a"},
+        "node_b": {"ring_b_to_c", "ring_a_to_b", "reward_b"},
+        "node_c": {"ring_c_to_a", "ring_b_to_c", "reward_c"}}
+# Verifier -> pod reward channel (proposals/reward_channel/DESIGN.md).
+VERIFIER = "verifier"
+REWARD_NET = {"node_a": "reward_a_net", "node_b": "reward_b_net", "node_c": "reward_c_net"}
+VERIFIER_KEYS = {"reward_a", "reward_b", "reward_c"}
+UPSTREAM = {"node_a": "node_c", "node_b": "node_a", "node_c": "node_b"}   # who sends to whom
+RING_PORT, REWARD_PORT = 9100, 9200
 FORBIDDEN_WORDS = ("dispatcher", "remote_egress", "artex", "strix", "hexstrike", "pentagi")
 
 _DUMMY_ENV = {"POSTGRES_PASSWORD_A": "x", "POSTGRES_PASSWORD_B": "x", "POSTGRES_PASSWORD_C": "x"}
@@ -114,6 +124,31 @@ def check(cfg: dict) -> list:
                 if f"/{o}" in src or src.endswith(f"{o}.md"):
                     errs.append(f"{p} mounts another pod's files: {src}")
 
+    # 4b. verifier: only the three 2-member reward networks, only reward keys
+    if VERIFIER not in services:
+        errs.append("verifier service missing")
+    else:
+        vnets = nets_of(services[VERIFIER])
+        if vnets != set(REWARD_NET.values()):
+            errs.append(f"verifier joins {sorted(vnets)}; expected only {sorted(REWARD_NET.values())}")
+        vsec = {s["source"] if isinstance(s, dict) else s for s in services[VERIFIER].get("secrets", [])}
+        if vsec != VERIFIER_KEYS:
+            errs.append(f"verifier secrets {sorted(vsec)}; expected {sorted(VERIFIER_KEYS)}")
+        for p, n in REWARD_NET.items():
+            if not networks.get(n, {}).get("internal", False):
+                errs.append(f"{n} is not internal")
+            members = {s for s, svc in services.items() if n in nets_of(svc)}
+            if members != {VERIFIER, p}:
+                errs.append(f"{n} members {sorted(members)}; expected {sorted([VERIFIER, p])}")
+            env = services[p].get("environment") or {}
+            if env.get("RING_UPSTREAM_HOST") != UPSTREAM[p]:
+                errs.append(f"{p} RING_UPSTREAM_HOST={env.get('RING_UPSTREAM_HOST')!r}; "
+                            f"expected {UPSTREAM[p]!r} (ring listener must bind its in-link only)")
+            if env.get("REWARD_PEER_HOST") != VERIFIER or env.get("RING_LISTEN_HOST") \
+                    or env.get("REWARD_LISTEN_HOST"):
+                errs.append(f"{p} listeners not bound to their own link (REWARD_PEER_HOST / "
+                            f"no *_LISTEN_HOST override expected)")
+
     # 5. docker socket
     for s, svc in services.items():
         for v in svc.get("volumes", []):
@@ -133,12 +168,18 @@ def check(cfg: dict) -> list:
 def runtime_probe() -> list:
     """Connect from each pod to every other pod/db; only allowed pairs may succeed."""
     errs = []
-    targets = [(t, 9100) for t in PODS] + [(d, 5432) for d in DBS.values()]
-    for p in PODS:
+    targets = ([(t, RING_PORT) for t in PODS] + [(t, REWARD_PORT) for t in PODS]
+               + [(d, 5432) for d in DBS.values()] + [(VERIFIER, REWARD_PORT)])
+    for p in PODS + (VERIFIER,):
         for host, port in targets:
             if host == p:
                 continue
-            allowed = (host == DBS[p]) or any(set(k) == {p, host} for k in RING)
+            if p == VERIFIER:      # verifier: each pod's reward port, nothing else
+                allowed = host in PODS and port == REWARD_PORT
+            elif host in PODS:     # pod -> pod: only the downstream ring port
+                allowed = port == RING_PORT and UPSTREAM[host] == p
+            else:                  # own DB only; never the verifier
+                allowed = host == DBS[p]
             code = ("import socket,sys\n"
                     "s=socket.socket();s.settimeout(2)\n"
                     f"sys.exit(0 if s.connect_ex(('{host}',{port}))==0 else 1)")
@@ -147,8 +188,16 @@ def runtime_probe() -> list:
             ok = r.returncode == 0
             if ok and not allowed:
                 errs.append(f"RUNTIME: {p} can reach {host}:{port}")
+    # verifier must actually reach each pod's reward listener
+    for host in PODS:
+        code = ("import socket,sys\ns=socket.socket();s.settimeout(2)\n"
+                f"sys.exit(0 if s.connect_ex(('{host}',{REWARD_PORT}))==0 else 1)")
+        r = subprocess.run(["docker", "exec", VERIFIER, "python", "-c", code],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            errs.append(f"RUNTIME: verifier cannot reach {host}:{REWARD_PORT}")
     # egress
-    for p in PODS:
+    for p in PODS + (VERIFIER,):
         code = ("import socket,sys\ns=socket.socket();s.settimeout(3)\n"
                 "sys.exit(0 if s.connect_ex(('1.1.1.1',443))==0 else 1)")
         r = subprocess.run(["docker", "exec", p, "python", "-c", code],
@@ -170,7 +219,8 @@ def main(argv) -> int:
     if errs:
         return 1
     print("ISOLATION OK: internal-only pod networks, ring-only pod adjacency, "
-          "own-DB-only, per-pod keys/mounts, no docker.sock, localhost-only port.")
+          "own-DB-only, per-pod keys/mounts, verifier on 2-member reward nets only, "
+          "no docker.sock, localhost-only port.")
     return 0
 
 

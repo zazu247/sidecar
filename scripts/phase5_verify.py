@@ -11,7 +11,13 @@ Checks
                           containers (python:3.11-slim listening on each service's
                           port) and proves, by actual TCP connects, that every
                           allowed path works and every other path — cross-pod,
-                          cross-DB, internet egress — does not. Stand-ins are used
+                          cross-DB, internet egress — does not. Pod stand-ins bind
+                          like the real pods (emomas/reward_channel.bind_address):
+                          ring port on the upstream in-link only, reward port on
+                          the pod's reward net only; the verifier listens on
+                          nothing. So verifier->own pod :9200 is open and
+                          verifier->pod :9100, pod->other pod :9200 and
+                          pod->verifier are closed. Stand-ins are used
                           because the real images (vLLM, pod) need a GPU / a build;
                           the networks, names and memberships are the real ones.
   3. utility signs        verifier scoring == dataset utility == Q-learning reward
@@ -39,11 +45,20 @@ sys.path[:0] = [EMOMAS, ROOT, os.path.join(ROOT, "scripts")]
 
 PODS = ("node_a", "node_b", "node_c")
 DB = {"node_a": "postgres_a", "node_b": "postgres_b", "node_c": "postgres_c"}
-RING_PAIRS = {frozenset(("node_a", "node_b")), frozenset(("node_b", "node_c")),
-              frozenset(("node_c", "node_a"))}
+UPSTREAM = {"node_a": "node_c", "node_b": "node_a", "node_c": "node_b"}   # ring: A->B->C->A
 SHARED = ("coherence_vllm", "cairn-server")
-PORT = {"node_a": 9100, "node_b": 9100, "node_c": 9100, "postgres_a": 5432,
-        "postgres_b": 5432, "postgres_c": 5432, "coherence_vllm": 8000, "cairn-server": 8000}
+VERIFIER = "verifier"
+RING_PORT, REWARD_PORT = 9100, 9200
+# Ports each stand-in listens on, and the peer whose shared network the listener
+# binds to (None = 0.0.0.0). Pods bind like the real code: the ring port on the
+# link from their upstream peer, the reward port on their reward net. The
+# verifier listens on nothing (the reward channel is push-only).
+LISTEN = {**{p: [(RING_PORT, UPSTREAM[p]), (REWARD_PORT, VERIFIER)] for p in PODS},
+          **{d: [(5432, None)] for d in DB.values()},
+          "coherence_vllm": [(8000, None)], "cairn-server": [(8000, None)], VERIFIER: []}
+# Ports probed on each destination (the verifier: the pod ports, all must be closed).
+PROBE_PORTS = {**{s: [p for p, _ in v] for s, v in LISTEN.items()},
+               VERIFIER: [RING_PORT, REWARD_PORT]}
 PROJECT = "emomas_phase5"
 
 results = []
@@ -66,25 +81,35 @@ def check_static():
 
 
 # ---------------------------------------------------------------- 2. runtime
-def allowed(src, dst):
-    """The policy, stated independently of the compose file (CLAUDE.md §3)."""
-    pair = frozenset((src, dst))
-    if src in PODS and dst in PODS:
-        return pair in RING_PAIRS                      # ring neighbours only
-    if src in PODS or dst in PODS:
-        pod = src if src in PODS else dst
-        other = dst if src in PODS else src
-        return other == DB[pod] or other in SHARED     # own DB, shared services
+def allowed(src, dst, port):
+    """The policy, stated independently of the compose file (CLAUDE.md §3 and
+    proposals/reward_channel/DESIGN.md)."""
+    if dst == VERIFIER:
+        return False                                   # verifier accepts nothing
+    if src == VERIFIER:
+        return dst in PODS and port == REWARD_PORT     # each pod's reward port only
+    if dst in PODS:
+        # a pod's ring port only from its upstream neighbour; its reward port
+        # only from the verifier (handled above)
+        return port == RING_PORT and src == UPSTREAM[dst]
+    if src in PODS:
+        return dst == DB[src] or dst in SHARED         # own DB, shared services
     return False                                       # DB<->DB, DB<->shared, ...
 
 
-_LISTEN = ("import socket,threading,time\n"
-           "def srv(p):\n"
+# The stand-in binds with the REAL helper (emomas/reward_channel.py, mounted
+# read-only), so this proves the pods' actual bind logic on the real networks.
+_LISTEN = ("import socket,sys,threading,time\n"
+           "sys.path.insert(0,'/rc')\n"
+           "from reward_channel import bind_address\n"
+           "def srv(p,peer):\n"
            "    s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\n"
-           "    s.bind(('0.0.0.0',p));s.listen(64)\n"
+           "    s.bind((bind_address(peer,attempts=60,delay_s=0.5) if peer else '0.0.0.0',p))\n"
+           "    s.listen(64)\n"
            "    while True:\n"
            "        c,_=s.accept();c.close()\n"
-           "threading.Thread(target=srv,args=({port},),daemon=True).start()\n"
+           "for p,peer in SPEC:\n"
+           "    threading.Thread(target=srv,args=(p,peer),daemon=True).start()\n"
            "time.sleep(10**9)\n")
 
 _PROBE = ("import socket,sys\n"
@@ -95,12 +120,14 @@ _PROBE = ("import socket,sys\n"
 
 
 def standin_compose(cfg):
+    rc = {"type": "bind", "source": os.path.join(EMOMAS, "reward_channel.py"),
+          "target": "/rc/reward_channel.py", "read_only": True}
     svcs = {}
-    for name, port in PORT.items():
+    for name, spec in LISTEN.items():
         nets = sorted((cfg["services"][name].get("networks") or {}))
         svcs[name] = {"image": "python:3.11-slim", "pull_policy": "never",
-                      "command": ["python", "-c", _LISTEN.format(port=port)],
-                      "networks": nets, "init": True}
+                      "command": ["python", "-c", _LISTEN.replace("SPEC", repr(spec))],
+                      "volumes": [rc], "networks": nets, "init": True}
     nets = {n: {"internal": bool(v.get("internal", False))}
             for n, v in cfg["networks"].items() if n != "fetch_egress"}
     return {"name": PROJECT, "services": svcs, "networks": nets}
@@ -110,6 +137,17 @@ def dexec(container, code):
     r = subprocess.run(["docker", "exec", container, "python", "-c", code],
                        capture_output=True, text=True, timeout=60)
     return (r.stdout or "").strip()
+
+
+def _wait_ready(ids, timeout_s=40):
+    """Listeners bind only once their peer resolves; wait for the allowed paths."""
+    want = [(UPSTREAM[p], p, RING_PORT) for p in PODS] + [(VERIFIER, p, REWARD_PORT) for p in PODS]
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if all(dexec(ids[s], _PROBE.format(host=d, port=port, t=2)).startswith("OPEN")
+               for s, d, port in want):
+            return
+        time.sleep(1)
 
 
 def check_runtime(ci):
@@ -125,24 +163,28 @@ def check_runtime(ci):
             record("isolation (runtime network proof)", "FAIL", r.stderr.strip()[-300:])
             return
         ids = {}
-        for name in PORT:
+        for name in LISTEN:
             out = subprocess.run(up + ["ps", "-q", name], capture_output=True, text=True).stdout
             ids[name] = out.strip()
-        time.sleep(2)
+        _wait_ready(ids)
         bad, ok_allowed, ok_blocked = [], 0, 0
-        for src, dst in itertools.permutations(PORT, 2):
-            out = dexec(ids[src], _PROBE.format(host=dst, port=PORT[dst], t=3))
-            is_open = out.startswith("OPEN")
-            want = allowed(src, dst)
-            if is_open != want:
-                bad.append(f"{src} -> {dst}:{PORT[dst]} is {'OPEN' if is_open else 'CLOSED'}, "
-                           f"policy says {'allowed' if want else 'blocked'} ({out})")
-            elif want:
-                ok_allowed += 1
-            else:
-                ok_blocked += 1
+        reward_open, ring_closed_from_verifier = 0, 0
+        for src, dst in itertools.permutations(LISTEN, 2):
+            for port in PROBE_PORTS[dst]:
+                out = dexec(ids[src], _PROBE.format(host=dst, port=port, t=3))
+                is_open = out.startswith("OPEN")
+                want = allowed(src, dst, port)
+                if is_open != want:
+                    bad.append(f"{src} -> {dst}:{port} is {'OPEN' if is_open else 'CLOSED'}, "
+                               f"policy says {'allowed' if want else 'blocked'} ({out})")
+                elif want:
+                    ok_allowed += 1
+                    reward_open += src == VERIFIER
+                else:
+                    ok_blocked += 1
+                    ring_closed_from_verifier += src == VERIFIER and port == RING_PORT
         egress = []
-        for src in PODS + tuple(DB.values()) + ("coherence_vllm",):
+        for src in PODS + tuple(DB.values()) + ("coherence_vllm", VERIFIER):
             for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
                 out = dexec(ids[src], _PROBE.format(host=host, port=port, t=3))
                 if out.startswith("OPEN"):
@@ -151,8 +193,9 @@ def check_runtime(ci):
             print("   FAIL:", b)
         record("isolation (runtime network proof)", "PASS" if not bad and not egress else "FAIL",
                f"{ok_allowed} allowed paths open, {ok_blocked} forbidden paths closed, "
-               f"{len(bad)} mismatches; internet egress from pods/DBs/vLLM: "
-               f"{'none' if not egress else len(egress)}")
+               f"{len(bad)} mismatches; verifier->pod reward port open {reward_open}/3, "
+               f"verifier->pod ring port closed {ring_closed_from_verifier}/3; internet egress "
+               f"from pods/DBs/vLLM/verifier: {'none' if not egress else len(egress)}")
     finally:
         subprocess.run(up + ["down", "-t", "1", "--remove-orphans"], capture_output=True, text=True)
 
@@ -257,9 +300,18 @@ def check_llm(enabled):
            "--dataset_type", "debt", "--scenarios", "1", "--iterations", "1", "--max_dialog_len", "4"]
     if os.environ.get("VLLM_ENDPOINT"):
         cmd += ["--model_creditor", "vllm", "--model_debtor", "vllm"]
-    r = subprocess.run(cmd, cwd=EMOMAS, capture_output=True, text=True, timeout=1800)
-    record("EmoMAS 1-scenario LLM smoke test", "PASS" if r.returncode == 0 else "FAIL",
-           (r.stderr or r.stdout).strip()[-200:])
+    # The runner prints emoji: decode as UTF-8, not the Windows console codepage.
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    r = subprocess.run(cmd, cwd=EMOMAS, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=env, timeout=1800)
+    out = r.stdout or ""
+    if r.returncode == 0:
+        rate = [l.strip() for l in out.splitlines() if "Success Rate:" in l]
+        detail = (f"ran via {os.environ['VLLM_ENDPOINT']}; " if os.environ.get("VLLM_ENDPOINT") else "") + \
+                 (rate[-1] if rate else out.strip()[-200:])
+    else:
+        detail = (r.stderr or out).strip()[-200:]
+    record("EmoMAS 1-scenario LLM smoke test", "PASS" if r.returncode == 0 else "FAIL", detail)
 
 
 def main(argv):

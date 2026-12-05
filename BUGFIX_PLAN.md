@@ -91,7 +91,17 @@ All of these pass: dataset (Python 3.9 with Postgres, and 3.7), core (3.9 and 3.
 
 ### Not done (needs things this PC doesn't have)
 
-- **Phase-5 LLM smoke test** (`run_all_datasets.py ... --scenarios 1`) needs an LLM endpoint or API key. The negotiators were exercised offline only (rule-based fallback).
-- **No transport between the verifier and the pods.** The verifier dispatches to in-process callables, and `reward_sink()` is the pod side of that. A network channel for it would need its own isolation design: §3 allows pods only ring links.
+- **Phase-5 LLM smoke test: done.** It ran against local llama-server (Qwen2.5-7B-Instruct Q4_K_M) using `VLLM_ENDPOINT=http://127.0.0.1:8080/v1` and `python scripts/phase5_verify.py --llm`. It passes: real LLM dialog, 4 turns, ending in a breakdown (success rate 0%). That only proves the stack runs end to end; it says nothing about quality.
+- **Outcome intake (pod → verifier) has no network path.** Objectives and outcomes still enter the verifier in process, so the `verifier` container starts, builds its routes and idles. The reward direction (verifier → pod) is done; see below.
+- **Real pod images have not been run against the reward channel.** The runtime proof uses stand-in containers that bind with the real `bind_address` code. The selftest covers the protocol over real sockets. A full `docker compose up` with built pod images, the generated `reward_*` keys and Postgres has not been run.
+
+### Done after this plan: verifier → pod reward channel
+
+The design is in `proposals/reward_channel/DESIGN.md`, and CLAUDE.md §3.6 and §6b describe it.
+- Each pod has a 2-member internal `reward_*_net` with the verifier. Each pod has its own HMAC key from `gen-ring-secrets.sh`.
+- The pod side is `emomas/reward_channel.py`; the verifier side is `verifier/net_dispatch.py`.
+- A frame is rejected for a bad MAC, the wrong node, a stale timestamp or a replayed nonce.
+- The ring listener now binds only to its upstream in-link.
+- Tests: `verifier/selftest.py` and `ring/selftest.py`, plus a static check in `check_isolation.py` and the runtime proof in `phase5_verify.py`.
 - **`run_*` reporting code** still shows `creditor_target_days` with a default of 30 in its summaries. This doesn't change what the models learn, because every result carries the real target.
 - **Results change.** The fixes to units, the CSVs and learning alter Table 1-style numbers, so re-run the experiments before comparing with the paper.
