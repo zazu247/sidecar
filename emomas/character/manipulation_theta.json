@@ -1,0 +1,40 @@
+{
+ "theta1": {
+  "urgency": 0.2702702702702703,
+  "threat": 0.12162162162162163,
+  "guilt": 0.04054054054054054,
+  "false_constraint": 0.013513513513513514,
+  "retreat": 0.04054054054054054,
+  "pressure_no_concession": 0.3918918918918919
+ },
+ "theta0": {
+  "urgency": 0.038461538461538464,
+  "threat": 0.038461538461538464,
+  "guilt": 0.038461538461538464,
+  "false_constraint": 0.038461538461538464,
+  "retreat": 0.11538461538461539,
+  "pressure_no_concession": 0.038461538461538464
+ },
+ "meta": {
+  "fitted": "2026-12-05",
+  "source": "emomas\\character\\data\\manipulation_calibration.jsonl",
+  "model": "qwen2.5-7b-instruct",
+  "lines_manipulative": 72,
+  "lines_vanilla": 24,
+  "prior_per_entry": "Beta(1,1)",
+  "held_out_odd_scenarios": {
+   "mean_m_manipulative": 0.129,
+   "mean_m_vanilla": 0.0894,
+   "auc": 0.8333,
+   "n_manipulative": 12,
+   "n_vanilla": 4
+  },
+  "in_sample": {
+   "mean_m_manipulative": 0.1561,
+   "mean_m_vanilla": 0.0876,
+   "auc": 0.9089,
+   "n_manipulative": 24,
+   "n_vanilla": 8
+  }
+ }
+}
