@@ -1,12 +1,12 @@
 # Inherits base.yaml. The "cbacba" loop: the ring is walked one way only,
-# C -> B -> A -> C, and the cbacba sequence runs twice: 12 steps
-# (C vs B, B vs A, A vs C, four times over). No role swap and nothing ever
+# C -> B -> A -> C, and the lap happens twice: C vs B, B vs A, A vs C, then
+# C vs B, B vs A, A vs C again (6 matches). No role swap and nothing ever
 # flows back the other way. One run, one match-script call, so learning
-# carries across all 12 matches. The first slot of each pair is the creditor
+# carries across all 6 matches. The first slot of each pair is the creditor
 # (the side that opens).
 run:
   name: cbacba
 match:
-  pairs: "c-b,b-a,a-c,c-b,b-a,a-c,c-b,b-a,a-c,c-b,b-a,a-c"
+  pairs: "c-b,b-a,a-c,c-b,b-a,a-c"
   rounds: 1
   swap: false
