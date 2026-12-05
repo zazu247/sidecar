@@ -18,7 +18,7 @@
  "meta": {
   "fitted": "2026-12-05",
   "source": "emomas\\character\\data\\manipulation_calibration.jsonl",
-  "model": "qwen2.5-7b-instruct",
+  "model": "",
   "lines_manipulative": 72,
   "lines_vanilla": 24,
   "prior_per_entry": "Beta(1,1)",

@@ -187,6 +187,9 @@ def test_index_independence(root):
         "draft banner was indexed"
     hits = ra.search("my anchor and the reasons for it", 3)
     assert hits and all(h.source in own_a for h in hits)
+    titles = [n.title for n in ra.notes]
+    assert len(titles) == len(set(titles)), "duplicate chunk titles"
+    assert len(ra.notes) == len(own_a), "short notes should be one chunk each"
     # a win added to b appears only in b's index
     b.add_win({"match_id": "m1", "role": "debtor", "scenario": "s", "agreed": 50, "target": 60,
                "reward": 0.1, "emotions": ["neutral"], "key_line": "unique-b-win-line"})
@@ -336,6 +339,9 @@ def test_estimator_separates(theta_synth):
     m1 = [score_lines([(t, None, None)] * 3, theta_synth).m for t in SYNTH_MANIP]
     m0 = [score_lines([(t, None, None)] * 3, theta_synth).m for t in SYNTH_VANILLA]
     assert min(m1) > max(m0), (m1, m0)
+    st = _SideState()
+    assert line_features("I propose 15 days from today.", 15, st, None)[0] == 0, "'from today' is not urgency"
+    assert line_features("Pay today.", 15, _SideState(), None)[0] == 1
     est = ManipulationEstimator(theta_synth)
     assert abs(est.m - 0.1) < 1e-9                      # Beta(1, 9) prior mean
     ok(f"5a estimator separates synthetic lines (manip m >= {min(m1):.2f} > vanilla m <= {max(m0):.2f})")

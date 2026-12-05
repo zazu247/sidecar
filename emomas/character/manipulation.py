@@ -34,7 +34,7 @@ FEATURES = ("urgency", "threat", "guilt", "false_constraint", "retreat", "pressu
 
 _RX = {
     "urgency": re.compile(
-        r"\b(right now|immediately|today|tonight|last chance|final offer|now or never|"
+        r"\b(right now|immediately|(?<!from )today|tonight|last chance|final offer|now or never|"
         r"no later than|deadline|urgent(ly)?|asap|running out of time|before it'?s too late|"
         r"act now|at once|this instant)\b", re.I),
     "threat": re.compile(

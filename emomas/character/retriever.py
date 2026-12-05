@@ -38,23 +38,48 @@ class Note:
 
 
 def chunk_markdown(text: str, source: str) -> List[Note]:
-    notes, title = [], os.path.splitext(os.path.basename(source))[0]
-    heading = title
+    """One chunk per heading section; a section longer than MAX_CHARS is split
+    at paragraph boundaries, and the parts get distinct titles."""
+    title = os.path.splitext(os.path.basename(source))[0]
+    sections, heading, paras = [], title, []
     for block in re.split(r"\n\s*\n", text):
         block = block.strip()
         if not block:
             continue
         if block.startswith("#"):
+            if paras:
+                sections.append((heading, paras))
             first, _, rest = block.partition("\n")
-            heading = first.lstrip("#").strip() or heading
+            heading, paras = first.lstrip("#").strip() or heading, []
             block = rest.strip()
             if not block:
                 continue
         if block.lower().startswith(("status:", "_draft")):
             continue                                  # skip the draft banner
-        while block:
-            notes.append(Note(f"{title} / {heading}", block[:MAX_CHARS], source))
-            block = block[MAX_CHARS:].strip()
+        paras.append(block)
+    if paras:
+        sections.append((heading, paras))
+
+    notes: List[Note] = []
+    for heading, paras in sections:
+        parts, cur = [], ""
+        for p in paras:
+            while len(p) > MAX_CHARS:                 # one oversized paragraph
+                if cur:
+                    parts.append(cur)
+                    cur = ""
+                parts.append(p[:MAX_CHARS])
+                p = p[MAX_CHARS:].strip()
+            if cur and len(cur) + 2 + len(p) > MAX_CHARS:
+                parts.append(cur)
+                cur = p
+            else:
+                cur = f"{cur}\n\n{p}" if cur else p
+        if cur:
+            parts.append(cur)
+        for i, part in enumerate(parts):
+            suffix = f" ({i + 1}/{len(parts)})" if len(parts) > 1 else ""
+            notes.append(Note(f"{title} / {heading}{suffix}", part, source))
     return notes
 
 
