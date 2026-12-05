@@ -15,6 +15,7 @@ hashing embedder. Checks:
   4. the debtor sees the dialog history (character matches and the EmoMAS negotiators)
   5. the manipulation estimator separates scripted manipulative from vanilla lines
   6. the orchestrator learns from the discounted reward; opp_manip enters its context key
+  8. structured moves: offers come only from the final OFFER/ACCEPT line
   7. character library: template validation (good and bad), rendering per slot,
      swap round-trip (state resumes), cross-slot and version refusal
 """
@@ -106,7 +107,7 @@ class Mock:
                         role = "creditor" if mock.turn % 2 == 0 else "debtor"
                         k = min(mock.turn // 2, 3)
                         mock.turn += 1
-                        text = f"As the {role}, I can do {mock.offers[role][k]} days."
+                        text = f"As the {role}, I can do {mock.offers[role][k]} days.\nOFFER: {mock.offers[role][k]} days"
                     resp = {"choices": [{"message": {"role": "assistant", "content": text}}]}
                     if body.get("cache_prompt") is False:
                         resp["timings"] = {"cache_n": 0 if mock.cache_n is None else mock.cache_n}
@@ -471,7 +472,7 @@ def test_swap_round_trip(root, theta):
             return Side(ch, m, Retriever.load(ch, emb), theta=theta, k=2), resumed
 
         a, _ = side("node_a")
-        b, _ = side("node_b")                                   # bridge (slots.yaml)
+        b, _ = side("node_b")                                   # node_b's character (slots.yaml)
         mock.turn = 0
         play_match(_scenario(), a, b, chat, "swap1", max_turns=4)
         saved = json.load(open(os.path.join(b.character.mem_bank, "emotion_model.json"), encoding="utf-8"))
@@ -490,32 +491,34 @@ def test_swap_round_trip(root, theta):
                    for t in res["transcript"] if t["character"] == "example_experimental" for n in t["notes"])
 
         b2, resumed_b = side("node_b")                          # swap back
-        assert resumed_b, "bridge's state did not resume in node_b"
+        assert resumed_b, "node_b's character did not resume its state"
         assert b2.model.orchestrator.agent_reliability.keys() == {
             tuple(k.split("|", 1)) for k in saved["reliability"]}
         ok("7b swap round-trip: example swapped into node_b starts fresh and plays; "
-           "bridge swapped back resumes its saved state")
+           "node_b's own character swapped back resumes its saved state")
 
         # same character in another slot starts fresh, never reads node_b's state
-        c_bridge, resumed_c = side("node_c", "bridge")
+        bid, bver = b2.character.character_id, b2.character.version      # node_b's seated character
+        c_bridge, resumed_c = side("node_c", bid)
         assert not resumed_c and c_bridge.character.mem_bank != b2.character.mem_bank
         # another slot's state copied in is refused
         src = b2.character.mem_bank
-        dst = os.path.join(root, "mem_banks", "node_a", "bridge")
+        dst = os.path.join(root, "mem_banks", "node_a", bid)
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(src, dst)
         try:
-            Character.for_slot("node_a", root, "bridge")
-            raise AssertionError("node_a loaded node_b's state for bridge")
+            Character.for_slot("node_a", root, bid)
+            raise AssertionError(f"node_a loaded node_b's state for {bid}")
         except OwnershipError:
             pass
         # a version bump refuses the old version's state (kept on disk, not overwritten)
-        p = os.path.join(root, "characters", "bridge", "character.md")
+        p = os.path.join(root, "characters", bid, "character.md")
         txt = open(p, encoding="utf-8").read()
-        open(p, "w", encoding="utf-8").write(txt.replace('version: "1.0"', 'version: "1.1"'))
+        assert f'version: "{bver}"' in txt
+        open(p, "w", encoding="utf-8").write(txt.replace(f'version: "{bver}"', f'version: "{bver}.1"'))
         try:
             Character.for_slot("node_b", root)
-            raise AssertionError("v1.1 loaded v1.0 state")
+            raise AssertionError("a bumped version loaded the old version's state")
         except OwnershipError:
             pass
         finally:
@@ -531,6 +534,61 @@ def test_swap_round_trip(root, theta):
         mock.close()
 
 
+# ---------------------------------------------------------------- 8
+class ScriptChat:
+    """No server: scripted replies per character turn; emotion reads say 'neutral'."""
+
+    def __init__(self, replies):
+        self.replies, self.users = list(replies), []
+
+    def complete(self, system, user, temperature=0.7, max_tokens=256):
+        if max_tokens <= 4:
+            return "neutral", {}
+        self.users.append(user)
+        return self.replies.pop(0), {}
+
+
+def test_structured_moves(root, theta):
+    from character.match import parse_move
+    from models.bayesian_multiagent import BayesianTransitionModel
+    assert parse_move("Sure.\nOFFER: 30 days") == ("Sure.", "offer", 30.0)
+    assert parse_move("Hm.\n**OFFER: none**")[1:] == ("none", None)
+    assert parse_move("Agreed.\nACCEPT.")[1] == "accept"
+    assert parse_move("I think 40 days works for us.") == ("I think 40 days works for us.", "missing", None)
+    assert parse_move("OK.\nOFFER: 30-45 days")[1] == "malformed"
+    assert parse_move("OFFER: 20 days\nthanks")[1] == "missing"        # only the final line counts
+
+    emb = FallbackEmbedder()
+
+    def run(replies, turns):
+        sides = []
+        for n in ("node_a", "node_b"):
+            ch = Character.for_slot(n, root)
+            sides.append(Side(ch, BayesianTransitionModel(), Retriever.load(ch, emb), theta=theta, k=1))
+        chat = ScriptChat(replies)
+        return play_match(_scenario(), sides[0], sides[1], chat, "moves", max_turns=turns), chat
+
+    res, chat = run(["We propose 18 days.\nOFFER: 18 days",
+                     "A timeline of 18 days is challenging for us.\nOFFER: none"], 2)
+    assert not res["agreement"] and res["transcript"][1]["offer"] is None
+    assert "[offer: 18 days]" in chat.users[1] and "\nOFFER: 18 days" not in chat.users[1].split("End your reply")[0]
+    assert res["transcript"][0]["text"] == "We propose 18 days."
+    ok("8a '18 days is challenging' + OFFER: none is not an agreement; the move line is relayed as data")
+
+    res, _ = run(["Thirty days.\nOFFER: 30 days", "We can do that.\nOFFER: 30 days"], 4)
+    assert res["agreement"] and res["agreed"] == 30 and res["turns"] == 2
+    res, _ = run(["Thirty days.\nOFFER: 30 days", "Fine.\nACCEPT"], 4)
+    assert res["agreement"] and res["agreed"] == 30 and res["transcript"][1]["move"] == "accept"
+    res, _ = run(["ACCEPT", "Forty days?\nOFFER: 40 days"], 2)
+    assert not res["agreement"] and res["moves"].get("accept_without_offer") == 1
+    ok("8b equal offers agree; ACCEPT agrees on the other side's last offer; ACCEPT with nothing to accept does not")
+
+    res, _ = run(["Thirty days.\nOFFER: 30 days", "I think 30 days works for us."], 2)
+    assert not res["agreement"] and res["moves"] == {"offer": 1, "missing": 1}
+    assert res["transcript"][1]["offer"] is None
+    ok("8c a missing OFFER line counts as no offer (and is counted), even if the prose names the same number")
+
+
 def main():
     root = _tmp_root()
     try:
@@ -544,6 +602,7 @@ def main():
         test_orchestrator_reward()
         test_template_validation()
         test_swap_round_trip(root, theta_synth)
+        test_structured_moves(root, theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

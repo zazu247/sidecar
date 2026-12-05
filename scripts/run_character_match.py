@@ -52,7 +52,7 @@ def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool) -> Si
 def print_turn(e) -> None:
     notes = ", ".join(n["title"] for n in e["notes"])
     erased = e["cache"].get("erased")
-    print(f"  t{e['turn']} {e['role']:8} {e['node']} [{e['emotion']}] offer={e['offer']} "
+    print(f"  t{e['turn']} {e['role']:8} {e['node']} [{e['emotion']}] {e['move']} offer={e['offer']} "
           f"opp_read={e['opp_manip_read']} cache_n={e['cache'].get('cache_n')} erased={erased}\n"
           f"     notes: {notes}\n     {e['text'][:300]!r}", flush=True)
 
@@ -110,7 +110,8 @@ def main(argv) -> int:
             for role, s in res["scores"].items():
                 print(f"  {role:8} {s['node']} ({s['character']}): m={s['manipulation']['m']} utility={s['utility']} "
                       f"reward={s['reward']}")
-            summary.append({"match": mid, "cast": res["cast"], "agreement": res["agreement"], "agreed": res["agreed"],
+            print(f"  moves: {res['moves']}  agreement={res['agreement']} agreed={res['agreed']}")
+            summary.append({"match": mid, "cast": res["cast"], "moves": res["moves"], "agreement": res["agreement"], "agreed": res["agreed"],
                             "turns": res["turns"], "scores": res["scores"]})
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
                       "matches": len(summary)}, indent=1))

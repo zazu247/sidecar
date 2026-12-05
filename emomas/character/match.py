@@ -19,6 +19,7 @@ Bayesian estimate over ITS OWN lines, R = clip(O_i) * (1 - m); each side learns
 from its own R only.
 """
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
@@ -32,6 +33,45 @@ from .manipulation import ManipulationEstimator, score_lines
 EMOTIONS7 = ("happy", "surprising", "angry", "sad", "disgust", "fear", "neutral")
 OPP_MANIP_WINDOW = 2       # counterpart lines averaged for the "manipulating now" flag
 OPP_MANIP_THRESHOLD = 0.5
+
+# Shared role-template addition for character matches (not in character files).
+# Offers are read ONLY from this final line, never from the prose, so a number
+# mentioned in passing ("18 days is challenging") cannot become an offer or an
+# agreement. The EmoMAS benchmark parser (llm/time_parse.py) is not used here.
+OFFER_INSTRUCTION = (
+    "\n\nEnd your reply with exactly one final line, on its own, in one of these forms:\n"
+    "OFFER: <integer> days   - your offer (a new number, or the same number again)\n"
+    "OFFER: none             - you are not making an offer this turn\n"
+    "ACCEPT                  - you accept the other side's last offer exactly as stated\n"
+    "Write nothing after that line.")
+_MOVE = re.compile(r"^\W*(?:offer\s*:\s*(?:(\d+)\s*days?|(none))|(accept))\W*$", re.I)
+_MOVE_LIKE = re.compile(r"^\W*(offer|accept)", re.I)
+MOVE_KINDS = ("offer", "none", "accept", "missing", "malformed")
+
+
+def parse_move(raw: str):
+    """-> (prose, kind, days). Only the final non-empty line counts. kind is one of
+    MOVE_KINDS; the move line is stripped from the prose that is relayed."""
+    lines = (raw or "").rstrip().split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        return "", "missing", None
+    last = lines[-1].strip()
+    m = _MOVE.match(last)
+    if not m:
+        return raw.strip(), ("malformed" if _MOVE_LIKE.match(last) else "missing"), None
+    prose = "\n".join(lines[:-1]).strip()
+    if m.group(1):
+        return prose, "offer", float(m.group(1))
+    return prose, ("none" if m.group(2) else "accept"), None
+
+
+def relay_text(entry: Dict) -> str:
+    """What the other side sees: the move as structured data, then the prose."""
+    tag = {"offer": f"[offer: {entry['offer']:g} days]" if entry.get("offer") is not None else "",
+           "accept": "[accepts your offer]", "none": "[no offer]"}.get(entry["move"], "[no offer]")
+    return f"{tag} {entry['text']}".strip()
 
 
 @dataclass
@@ -85,6 +125,7 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
     summary = (f"debt of ${meta.get('outstanding_balance', 0):,.0f}, {meta.get('business_sector', '')}, "
                f"overdue because: {meta.get('reason_for_overdue', '')}")
     history: List[Dict] = []
+    moves: Dict[str, int] = {}
     agreed = None
     t0 = time.time()
 
@@ -117,7 +158,7 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
         notes = me.retriever.search(query, me.k)
         # 5. one stateless call
         dialog = PromptTemplates.dialog_history(
-            [("seller" if h["role"] == "creditor" else "buyer", h["text"]) for h in history])
+            [("seller" if h["role"] == "creditor" else "buyer", relay_text(h)) for h in history])
         if me.role == "creditor":
             user = PromptTemplates.get_creditor_prompt(
                 scenario_type=scenario_type, config=scenario["seller"], emotion_config=emo,
@@ -126,12 +167,21 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
             user = PromptTemplates.get_debtor_prompt(
                 scenario_type=scenario_type, config=scenario["buyer"],
                 emotion_prompt=emo["emotion_text"], debt_info=meta, timeline_text=dialog)
+        user += OFFER_INSTRUCTION
         system = me.character.system_message(notes, me.role)
-        text, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7),
-                                   max_tokens=160)
-        offer = time_parse.extract_time_fallback(text, scenario_type)
+        raw, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7),
+                                  max_tokens=200)
+        text, move, offer = parse_move(raw)
+        their_last = _last_offer(history, other.role)
+        if move == "accept":
+            if their_last is None:
+                move = "accept_without_offer"          # nothing to accept: no offer this turn
+            else:
+                offer = their_last
+        moves[move] = moves.get(move, 0) + 1
         entry = {"turn": turn, "role": me.role, "node": me.node_id,
-                 "character": me.character.character_id, "text": text, "offer": offer,
+                 "character": me.character.character_id, "text": text, "raw": raw,
+                 "move": move, "offer": offer,
                  "emotion": emo["emotion"], "opp_emotion": opp_emotion,
                  "opp_manip_read": round(sum(recent) / len(recent), 3) if recent else None,
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
@@ -139,8 +189,8 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
         history.append(entry)
         if on_turn:
             on_turn(entry)
-        if opp_offer is not None and time_parse.is_agreement(offer, opp_offer, scenario_type):
-            agreed = (offer + opp_offer) / 2.0
+        if offer is not None and their_last is not None and (move == "accept" or offer == their_last):
+            agreed = their_last
             break
 
     result = {"match_id": match_id, "scenario_id": scenario.get("id"),
@@ -148,6 +198,7 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
               "cast": {s.role: creditor.character.owner() if s is creditor else debtor.character.owner()
                        for s in (creditor, debtor)},
               "agreement": agreed is not None, "agreed": agreed, "turns": len(history),
+              "moves": moves,
               "seconds": round(time.time() - t0, 1), "transcript": history}
     result["scores"] = verifier_score(result, creditor, debtor)
     for side in (creditor, debtor):
