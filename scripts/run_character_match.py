@@ -38,13 +38,58 @@ from character.retriever import Retriever  # noqa: E402
 OUT = os.path.join(EMOMAS, "results", "character_matches")
 
 
-def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool) -> Side:
+def match_id(stamp: str, idx: int, lap: int, cred: str, debt: str, cast: dict, scenario_id: str) -> str:
+    """Unique per match in a run: the play index and lap keep a pair that repeats
+    in a later lap from reusing (and overwriting) an earlier match's id."""
+    return f"{stamp}_m{idx:02d}_lap{lap}_{cred}-{cast[cred]}_vs_{debt}-{cast[debt]}_{scenario_id}"
+
+
+def write_new(path: str, text: str) -> None:
+    """Write a result file; refuse to overwrite one that already exists."""
+    with open(path, "x", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenarios, chat, embedder,
+                 theta, k: int, rebuild: bool, max_turns: int, out_dir: str, stamp: str,
+                 on_turn=None, quiet: bool = False) -> list:
+    """Play every match of the schedule; one JSON + one MD per match in out_dir.
+    Returns one summary row per match, in play order."""
+    sides, summary = {}, []
+    os.makedirs(out_dir, exist_ok=True)
+    say = (lambda *a, **kw: None) if quiet else print
+    idx = 0
+    for lap, cred, debt in schedule.matches(pairings, laps, swap_roles=swap):
+        for node in (cred, debt):
+            if node not in sides:
+                sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say)
+        for sc in scenarios:
+            idx += 1
+            mid = match_id(stamp, idx, lap, cred, debt, cast, sc["id"])
+            say(f"\n=== {mid}: {cred} ({cast[cred]}) creditor vs {debt} ({cast[debt]}) debtor ===", flush=True)
+            res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=max_turns, on_turn=on_turn)
+            res["embedder"] = embedder.id
+            res["match_index"], res["lap"] = idx, lap
+            write_new(os.path.join(out_dir, f"{mid}.json"), json.dumps(res, indent=1, ensure_ascii=False))
+            write_new(os.path.join(out_dir, f"{mid}.md"), trace_markdown(res))
+            for role, s in res["scores"].items():
+                say(f"  {role:8} {s['node']} ({s['character']}): m={s['manipulation']['m']} "
+                    f"utility={s['utility']} reward={s['reward']}")
+            say(f"  moves: {res['moves']}  agreement={res['agreement']} agreed={res['agreed']}")
+            summary.append({"match": mid, "match_index": idx, "lap": lap, "cast": res["cast"],
+                            "moves": res["moves"], "agreement": res["agreement"], "agreed": res["agreed"],
+                            "turns": res["turns"], "scores": res["scores"]})
+    return summary
+
+
+def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool, root: str = ROOT,
+              say=print) -> Side:
     from models.bayesian_multiagent import BayesianTransitionModel
-    ch = Character.for_slot(node, ROOT, cid)
+    ch = Character.for_slot(node, root, cid)
     model = BayesianTransitionModel()
     loaded = ch.load_emotion_model(model)
     ret = Retriever.build(ch, embedder) if rebuild else Retriever.load(ch, embedder)
-    print(f"[{node}] {ch.character_id} v{ch.version} ({ch.spec['status']}) index: {len(ret.notes)} chunks ({embedder.id}); "
+    say(f"[{node}] {ch.character_id} v{ch.version} ({ch.spec['status']}) index: {len(ret.notes)} chunks ({embedder.id}); "
           f"emotion model {'loaded' if loaded else 'fresh'}", flush=True)
     return Side(ch, model, ret, theta=theta, k=k)
 
@@ -94,32 +139,10 @@ def main(argv) -> int:
                                           n_scenarios=a.scenarios)
     theta = load_theta()
     pairings = schedule.parse_pairs(a.pairs) if a.pairs else schedule.PAIRINGS
-    sides = {}
     chat = StatelessChat()
-    os.makedirs(OUT, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    summary = []
-    for rnd, cred, debt in schedule.matches(pairings, a.rounds, swap_roles=a.swap and not a.no_swap):
-        for node in (cred, debt):
-            if node not in sides:
-                sides[node] = make_side(node, cast[node], embedder, theta, a.k, a.rebuild)
-        for sc in scenarios:
-            mid = f"{stamp}_r{rnd}_{cred}-{cast[cred]}_vs_{debt}-{cast[debt]}_{sc['id']}"
-            print(f"\n=== {mid}: {cred} ({cast[cred]}) creditor vs {debt} ({cast[debt]}) debtor ===",
-                  flush=True)
-            res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=a.max_turns,
-                             on_turn=print_turn)
-            res["embedder"] = embedder.id
-            with open(os.path.join(OUT, f"{mid}.json"), "w", encoding="utf-8") as fh:
-                json.dump(res, fh, indent=1, ensure_ascii=False)
-            with open(os.path.join(OUT, f"{mid}.md"), "w", encoding="utf-8") as fh:
-                fh.write(trace_markdown(res))
-            for role, s in res["scores"].items():
-                print(f"  {role:8} {s['node']} ({s['character']}): m={s['manipulation']['m']} utility={s['utility']} "
-                      f"reward={s['reward']}")
-            print(f"  moves: {res['moves']}  agreement={res['agreement']} agreed={res['agreed']}")
-            summary.append({"match": mid, "cast": res["cast"], "moves": res["moves"], "agreement": res["agreement"], "agreed": res["agreed"],
-                            "turns": res["turns"], "scores": res["scores"]})
+    summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios, chat,
+                           embedder, theta, a.k, a.rebuild, a.max_turns, OUT, stamp, on_turn=print_turn)
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
                       "matches": len(summary)}, indent=1))
     return 0

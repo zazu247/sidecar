@@ -721,6 +721,53 @@ def test_schedule():
        f"speaks first; base preset matches; cast: {', '.join(names[:3])} x2")
 
 
+def test_unique_match_files():
+    """A 2-lap schedule (each pair repeats in lap 2) gives 6 distinct files and 6 rows."""
+    sys.path.insert(0, os.path.join(_ROOT, "scripts"))
+    import run_character_match as rcm
+    import run_experiment as rx
+    from character import schedule
+    from character.character import read_slots
+    root, out, res_dir = _tmp_root(), tempfile.mkdtemp(prefix="charout_"), tempfile.mkdtemp(prefix="charres_")
+    mock = Mock()
+    saved = (rx.MATCH_OUT, rx.RESULTS)
+    try:
+        cast = read_slots(root)
+        summary = rcm.run_schedule(root, cast, schedule.PAIRINGS, 2, False, [_scenario()],
+                                   StatelessChat(mock.url, "m", kind="llamacpp"), FallbackEmbedder(),
+                                   _synthetic_theta(), 1, True, 2, out, "20990101_000000", quiet=True)
+        js = sorted(f for f in os.listdir(out) if f.endswith(".json"))
+        mds = [f for f in os.listdir(out) if f.endswith(".md")]
+        assert len(summary) == 6 and len({s["match"] for s in summary}) == 6, summary
+        assert len(js) == 6 and len(mds) == 6, js
+        assert [s["lap"] for s in summary] == [1, 1, 1, 2, 2, 2] and [s["match_index"] for s in summary] == list(range(1, 7))
+        assert "_m01_lap1_node_c-" in js[0] and "_m06_lap2_node_a-" in js[5], js
+        try:
+            rcm.write_new(os.path.join(out, js[0]), "x")
+            raise AssertionError("an existing result file was overwritten")
+        except FileExistsError:
+            pass
+        rx.MATCH_OUT, rx.RESULTS = out, res_dir
+        cfg = {"slots": {s[-1]: cast[s] for s in cast}, "match": {"k": 1, "rounds": 2}, "run": {"seed": 0}}
+        rows = rx.collect(cfg, "test", "cbacba", os.path.join(res_dir, "run"), js)
+        assert len(rows) == 6 and len({r["match_id"] for r in rows}) == 6
+        assert [r["round"] for r in rows] == [1, 1, 1, 2, 2, 2]
+        lines = open(os.path.join(res_dir, "results.jsonl"), encoding="utf-8").read().splitlines()
+        assert len(lines) == 6 and len(os.listdir(os.path.join(res_dir, "run", "matches"))) == 12
+        try:
+            rx.collect(cfg, "test", "cbacba", os.path.join(res_dir, "run"), js[:1])
+            raise AssertionError("collect overwrote a copied result")
+        except rx.RunError:
+            pass
+    finally:
+        rx.MATCH_OUT, rx.RESULTS = saved
+        mock.close()
+        for d in (root, out, res_dir):
+            shutil.rmtree(d, ignore_errors=True)
+    ok("11 a 2-lap schedule writes 6 distinct match files (+6 traces) and 6 summary rows; "
+       "ids carry match index and lap; existing files are never overwritten")
+
+
 def main():
     root = _tmp_root()
     try:
@@ -737,6 +784,7 @@ def main():
         test_structured_moves(root, theta_synth)
         test_perception(root, theta_synth)
         test_schedule()
+        test_unique_match_files()
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

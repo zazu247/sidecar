@@ -286,13 +286,15 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
     rows = []
     for fname in sorted(new_files):
         src = os.path.join(MATCH_OUT, fname)
-        shutil.copy2(src, os.path.join(out_dir, fname))
         md = src[:-5] + ".md"                      # readable per-turn trace, if written
-        if os.path.exists(md):
-            shutil.copy2(md, os.path.join(out_dir, os.path.basename(md)))
+        for f in [src] + ([md] if os.path.exists(md) else []):
+            dst = os.path.join(out_dir, os.path.basename(f))
+            if os.path.exists(dst):
+                raise RunError(f"refusing to overwrite {dst}")
+            shutil.copy2(f, dst)
         with open(src, "r", encoding="utf-8") as fh:
             res = json.load(fh)
-        rnd = re.search(r"_r(\d+)_", res.get("match_id", ""))
+        rnd = re.search(r"_lap(\d+)_", res.get("match_id", "")) or re.search(r"_r(\d+)_", res.get("match_id", ""))
         scores = res.get("scores", {})
         rows.append({
             "run_id": run_id, "preset": preset,
@@ -300,7 +302,8 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
             "match_id": res.get("match_id"),
             "slots": {f"node_{s}": cfg["slots"][s] for s in SLOT_KEYS},
             "pair": f"{res.get('creditor')}-{res.get('debtor')}",
-            "round": int(rnd.group(1)) if rnd else None,
+            "round": res.get("lap") or (int(rnd.group(1)) if rnd else None),
+            "match_index": res.get("match_index"),
             "scenario": res.get("scenario_id"),
             "agreement": res.get("agreement"), "agreed": res.get("agreed"),
             **{f"{role}_{k}": (scores.get(role) or {}).get(k)
