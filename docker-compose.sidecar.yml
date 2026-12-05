@@ -102,6 +102,26 @@ services:
     #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
     restart: unless-stopped
 
+  # ---------- Shared stateless embeddings (optional; profile "embed") ----------
+  # Qwen3-Embedding-0.6B for the per-character RAG (emomas/character/). Same
+  # isolation as coherence_vllm: one internal link per pod, no egress, CPU only.
+  # Prompt cache off; slot actions enabled so each pod's client erases and
+  # verifies every slot after every call (LLM_SERVER=llamacpp). Without this
+  # service the pods fall back, loudly, to the hashing embedder.
+  coherence_embed:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: coherence_embed
+    profiles: ["embed"]
+    command: >
+      -m /models/${EMBED_GGUF:-Qwen3-Embedding-0.6B-Q8_0.gguf}
+      --host 0.0.0.0 --port 8080
+      --embedding --pooling last -ub 8192 -b 8192 -c 8192 -ngl 0
+      --no-cache-prompt --cache-ram 0 --slot-save-path /tmp/slots
+    volumes: ["${EMBED_MODEL_DIR:-./models}:/models:ro"]
+    tmpfs: ["/tmp/slots"]
+    networks: [inference_a, inference_b, inference_c]
+    restart: unless-stopped
+
   # ---------- Observability (write-only; dashboard on :8000) ----------
   cairn-server:
     build:
@@ -156,6 +176,10 @@ services:
       CHARACTER_PROMPT: /prompts/node_a.md
       PG_DSN: postgres://node_a:${POSTGRES_PASSWORD_A}@postgres_a:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
+      LLM_SERVER: ${LLM_SERVER:-vllm}   # llamacpp => cache_prompt=false + slot erase per call
+      EMBED_ENDPOINT: http://coherence_embed:8080/v1
+      SKILLS_DIR: /skills
+      MEM_BANK: /mem_bank
       CAIRN_ENDPOINT: http://cairn-server:8000
       RING_OUT: ring_a_to_b          # sends to node_b
       RING_IN: ring_c_to_a           # receives from node_c
@@ -189,6 +213,10 @@ services:
       CHARACTER_PROMPT: /prompts/node_b.md
       PG_DSN: postgres://node_b:${POSTGRES_PASSWORD_B}@postgres_b:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
+      LLM_SERVER: ${LLM_SERVER:-vllm}   # llamacpp => cache_prompt=false + slot erase per call
+      EMBED_ENDPOINT: http://coherence_embed:8080/v1
+      SKILLS_DIR: /skills
+      MEM_BANK: /mem_bank
       CAIRN_ENDPOINT: http://cairn-server:8000
       RING_OUT: ring_b_to_c          # sends to node_c
       RING_IN: ring_a_to_b           # receives from node_a
@@ -222,6 +250,10 @@ services:
       CHARACTER_PROMPT: /prompts/node_c.md
       PG_DSN: postgres://node_c:${POSTGRES_PASSWORD_C}@postgres_c:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
+      LLM_SERVER: ${LLM_SERVER:-vllm}   # llamacpp => cache_prompt=false + slot erase per call
+      EMBED_ENDPOINT: http://coherence_embed:8080/v1
+      SKILLS_DIR: /skills
+      MEM_BANK: /mem_bank
       CAIRN_ENDPOINT: http://cairn-server:8000
       RING_OUT: ring_c_to_a          # sends to node_a
       RING_IN: ring_b_to_c           # receives from node_b

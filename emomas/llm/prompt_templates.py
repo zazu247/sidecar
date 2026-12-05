@@ -28,6 +28,18 @@ class PromptTemplates:
             return PromptTemplates._get_debt_creditor_prompt(config, emotion_config, timeline_text, debt_info)
     
     @staticmethod
+    def dialog_history(history, last_n: int = 6, max_chars: int = 300) -> str:
+        """The last few lines of the dialog, as text, for a role's prompt.
+        history: [(speaker, text)] with speaker 'seller' (creditor side) or
+        'buyer' (debtor side). Empty string at the start of a negotiation."""
+        lines = []
+        for speaker, message in list(history or [])[-last_n:]:
+            who = "Creditor" if speaker == "seller" else "Debtor"
+            text = " ".join(str(message).split())[:max_chars]
+            lines.append(f'- {who}: "{text}"')
+        return "\n".join(lines)
+
+    @staticmethod
     def get_debtor_prompt(scenario_type: str, config: Dict[str, Any], emotion_prompt: str = "",
                          debt_info: Dict[str, Any] = None, timeline_text: str = "") -> str:
         """

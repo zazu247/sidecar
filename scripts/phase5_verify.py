@@ -46,7 +46,8 @@ sys.path[:0] = [EMOMAS, ROOT, os.path.join(ROOT, "scripts")]
 PODS = ("node_a", "node_b", "node_c")
 DB = {"node_a": "postgres_a", "node_b": "postgres_b", "node_c": "postgres_c"}
 UPSTREAM = {"node_a": "node_c", "node_b": "node_a", "node_c": "node_b"}   # ring: A->B->C->A
-SHARED = ("coherence_vllm", "cairn-server")
+SHARED = ("coherence_vllm", "coherence_embed", "cairn-server")
+INFER = ("coherence_vllm", "coherence_embed")   # stateless; share the inference_* links
 VERIFIER = "verifier"
 RING_PORT, REWARD_PORT = 9100, 9200
 # Ports each stand-in listens on, and the peer whose shared network the listener
@@ -55,7 +56,7 @@ RING_PORT, REWARD_PORT = 9100, 9200
 # verifier listens on nothing (the reward channel is push-only).
 LISTEN = {**{p: [(RING_PORT, UPSTREAM[p]), (REWARD_PORT, VERIFIER)] for p in PODS},
           **{d: [(5432, None)] for d in DB.values()},
-          "coherence_vllm": [(8000, None)], "cairn-server": [(8000, None)], VERIFIER: []}
+          "coherence_vllm": [(8000, None)], "coherence_embed": [(8080, None)], "cairn-server": [(8000, None)], VERIFIER: []}
 # Ports probed on each destination (the verifier: the pod ports, all must be closed).
 PROBE_PORTS = {**{s: [p for p, _ in v] for s, v in LISTEN.items()},
                VERIFIER: [RING_PORT, REWARD_PORT]}
@@ -94,6 +95,9 @@ def allowed(src, dst, port):
         return port == RING_PORT and src == UPSTREAM[dst]
     if src in PODS:
         return dst == DB[src] or dst in SHARED         # own DB, shared services
+    if src in INFER and dst in INFER:
+        return True     # the two stateless inference services sit on the same
+                        # inference_* links; neither holds pod state
     return False                                       # DB<->DB, DB<->shared, ...
 
 
@@ -184,7 +188,7 @@ def check_runtime(ci):
                     ok_blocked += 1
                     ring_closed_from_verifier += src == VERIFIER and port == RING_PORT
         egress = []
-        for src in PODS + tuple(DB.values()) + ("coherence_vllm", VERIFIER):
+        for src in PODS + tuple(DB.values()) + INFER + (VERIFIER,):
             for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
                 out = dexec(ids[src], _PROBE.format(host=host, port=port, t=3))
                 if out.startswith("OPEN"):
@@ -195,7 +199,7 @@ def check_runtime(ci):
                f"{ok_allowed} allowed paths open, {ok_blocked} forbidden paths closed, "
                f"{len(bad)} mismatches; verifier->pod reward port open {reward_open}/3, "
                f"verifier->pod ring port closed {ring_closed_from_verifier}/3; internet egress "
-               f"from pods/DBs/vLLM/verifier: {'none' if not egress else len(egress)}")
+               f"from pods/DBs/inference/verifier: {'none' if not egress else len(egress)}")
     finally:
         subprocess.run(up + ["down", "-t", "1", "--remove-orphans"], capture_output=True, text=True)
 

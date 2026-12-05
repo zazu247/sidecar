@@ -93,6 +93,10 @@ class TransitionContext:
     # Unit-free gap category from the negotiator (gap vs target, llm/time_parse.py).
     # None -> legacy rule gap_size > 20, which only makes sense for days.
     gap_large: Optional[bool] = None
+    # The character's private Bayesian read of its counterpart (character/
+    # manipulation.py): True = counterpart likely manipulating. None (every
+    # non-character caller) leaves the context key exactly as before.
+    opp_manip: Optional[bool] = None
 
     def is_gap_large(self) -> bool:
         if self.gap_large is not None:
@@ -760,6 +764,8 @@ class BayesianTransitionOrchestrator:
             f"phase_{context.negotiation_phase}",
             f"gap_{'large' if context.is_gap_large() else 'small'}"
         ]
+        if context.opp_manip is not None:
+            key_parts.append(f"opp_{'high' if context.opp_manip else 'low'}")
         return "_".join(key_parts)
     
     def get_context_success_rates(self, context: TransitionContext) -> Dict[str, float]:
@@ -1017,7 +1023,8 @@ class BayesianTransitionModel:
             debt_amount=state.get('debt_amount', 0),
             recent_success_rate=recent_success_rate,
             gap_size=gap_size,
-            gap_large=None if gap_large is None else bool(gap_large)
+            gap_large=None if gap_large is None else bool(gap_large),
+            opp_manip=None if state.get('opp_manip') is None else bool(state['opp_manip']),
         )
 
     def _calculate_temperature(self, confidence: float, context: TransitionContext) -> float:
@@ -1127,6 +1134,11 @@ class BayesianTransitionModel:
         achieved = negotiation_result.get('collection_days')
         direction = negotiation_result.get('utility_direction', 'lower_is_better')
         collection_rate = time_parse.outcome_ratio(target, achieved) if success else 0.0
+        # Character matches: learn from the verifier's manipulation-discounted
+        # reward R = clip(O_i) * (1 - m) instead of the raw collection rate, so a
+        # manipulative agreement raises reliability less, or lowers it (R < 0).
+        if negotiation_result.get('reward') is not None:
+            collection_rate = float(negotiation_result['reward']) if success else 0.0
 
         # 1. Q-learning: TD over every turn, terminal R = 1 + O_i (or -0.5)
         steps = [(t['rl_state_key'], t['selected_emotion']) for t in turns

@@ -84,6 +84,9 @@ set**, and their **own private scenario/objective queue**.
    reached over one `internal: true` link per pod (`inference_a/b/c`) — never a
    bus that all pods share. Zero session memory between requests. Model weights
    are pre-fetched into `hf_cache` (`--profile fetch`); vLLM runs offline.
+   The optional `coherence_embed` (Qwen3-Embedding-0.6B on llama-server,
+   `--profile embed`, CPU) sits on the same three links for the character RAG
+   (§6c); it mounts no pod files and has no egress.
 4. **Write-only Cairn.** Pods push telemetry to `cairn-server` tagged by
    `node_id` over per-pod internal links (`cairn_a/b/c`); the dashboard port is
    published from `cairn_ui`, which no pod joins. Only human `Hints` may be
@@ -190,6 +193,34 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
   - Outcome intake (pod → verifier) is not wired yet.
 - **Forbidden:** verifying exploit artifacts, dispatching to remote workers, or
   any queue of attack objectives. This component is negotiation-scoring only.
+
+---
+
+## 6c. Character matches — `emomas/character/` (Stage 1, host)
+Design: `proposals/character_dialogue/DESIGN.md`. Two characters negotiate a
+debt scenario turn by turn (`scripts/run_character_match.py`; pairings and role
+swap in `emomas/character/schedule.py`, the one place to change them).
+- **Each side is private:** its own prompt (`prompts/node_x.md`), its own RAG
+  index over `skills/node_x/*.md` and its own wins (`mem_banks/node_x/rag/`,
+  refused if the manifest names another node), its own
+  `BayesianTransitionModel` saved to `mem_banks/node_x/emotion_model.json`.
+- **Stateless calls:** exactly one system message (character + retrieved notes)
+  and one user message (role template + dialog so far).
+- **Cache clearing** (`LLM_SERVER=llamacpp` only; vLLM untouched): every chat and
+  embedding call sends `cache_prompt:false`, the chat reply must show
+  `timings.cache_n == 0`, and afterwards every slot is erased and a second erase
+  must find 0 tokens. Any failure raises `CacheClearError`. llama-server needs
+  `--slot-save-path` (and `--no-cache-prompt --cache-ram 0`).
+- **Manipulation (Bayesian):** `character/manipulation.py`, Beta(1,9) rate over
+  naive-Bayes line posteriors, theta fitted offline from the scripted
+  pressure/victim/threat vs vanilla debtors (`scripts/fit_manipulation_theta.py`)
+  and frozen in `manipulation_theta.json`. The verifier uses it per side for
+  `R = clip(O_i)·(1−m)`; each character privately reads its counterpart, and
+  that read enters its orchestrator context (`opp_high`/`opp_low`). Each side's
+  orchestrator learns from its own discounted R.
+- Starter notes in `skills/node_x/` are drafts for Addi to edit.
+- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models).
+- Stage 2 (verifier relay between pods) is not built.
 
 ---
 

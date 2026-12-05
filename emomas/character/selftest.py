@@ -1,0 +1,411 @@
+"""
+Character (Stage 1) verification. Run from emomas/:  python character/selftest.py
+(also works from the repo root:                    python emomas/character/selftest.py)
+
+No model servers needed: a mock llama-server (stdlib http.server) stands in for
+the chat and embedding servers and records every request, and the RAG uses the
+hashing embedder. Checks:
+  1. each character's index holds only its own notes; another node's index,
+     emotion model or path is refused
+  2. every character call is stateless: exactly [system, user], the system
+     message is that character's prompt (+ its notes), for both sides
+  3. llamacpp: cache_prompt=false on every chat AND embedding call, and every
+     slot erased and verified empty after every call; failures raise.
+     vLLM: none of that is sent
+  4. the debtor sees the dialog history (character matches and the EmoMAS negotiators)
+  5. the manipulation estimator separates scripted manipulative from vanilla lines
+  6. the orchestrator learns from the discounted reward; opp_manip enters its context key
+"""
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+_EMOMAS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ROOT = os.path.dirname(_EMOMAS)
+sys.path[:0] = [_EMOMAS, _ROOT]
+
+import numpy as np  # noqa: E402
+
+from character.character import Character, OwnershipError  # noqa: E402
+from character.embedder import FallbackEmbedder, ServerEmbedder  # noqa: E402
+from character.llm import CacheClearError, StatelessChat  # noqa: E402
+from character.manipulation import (FEATURES, THETA_PATH, ManipulationEstimator, _SideState,  # noqa: E402
+                                    fit_theta, line_features, score_lines)
+from character.match import Side, play_match  # noqa: E402
+from character.retriever import Retriever  # noqa: E402
+
+PASSED = []
+
+
+def ok(name):
+    PASSED.append(name)
+    print(f"PASS  {name}")
+
+
+# ---------------------------------------------------------------- mock server
+class Mock:
+    """Records requests; slots hold 'tokens' after each model call until erased."""
+
+    def __init__(self, n_slots=2, erase_status=200, leak=False, cache_n=None):
+        self.log = []
+        self.tokens = {i: 0 for i in range(n_slots)}
+        self.erase_status, self.leak, self.cache_n = erase_status, leak, cache_n
+        self.offers = {"creditor": [30, 40, 50, 55], "debtor": [90, 70, 55, 55]}
+        self.turn = 0
+        mock = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, obj):
+                raw = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                mock.log.append(("GET", self.path, None))
+                if self.path == "/slots":
+                    return self._send(200, [{"id": i} for i in mock.tokens])
+                self._send(404, {})
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(n) or b"{}")
+                mock.log.append(("POST", self.path, body))
+                m = re.match(r"/slots/(\d+)\?action=erase", self.path)
+                if m:
+                    if mock.erase_status != 200:
+                        return self._send(mock.erase_status, {"error": "slot actions disabled"})
+                    sid = int(m.group(1))
+                    erased = mock.tokens[sid]
+                    mock.tokens[sid] = 1 if mock.leak else 0
+                    return self._send(200, {"id_slot": sid, "n_erased": erased})
+                if self.path == "/v1/embeddings":
+                    mock.tokens[0] += 20
+                    h = FallbackEmbedder(64)
+                    vecs = h.embed_documents(body["input"])
+                    return self._send(200, {"data": [{"index": i, "embedding": v.tolist()}
+                                                     for i, v in enumerate(vecs)]})
+                if self.path == "/v1/chat/completions":
+                    mock.tokens[0] += 100
+                    if body.get("max_tokens", 0) <= 4:
+                        text = "neutral"
+                    else:
+                        role = "creditor" if mock.turn % 2 == 0 else "debtor"
+                        k = min(mock.turn // 2, 3)
+                        mock.turn += 1
+                        text = f"As the {role}, I can do {mock.offers[role][k]} days."
+                    resp = {"choices": [{"message": {"role": "assistant", "content": text}}]}
+                    if body.get("cache_prompt") is False:
+                        resp["timings"] = {"cache_n": 0 if mock.cache_n is None else mock.cache_n}
+                    return self._send(200, resp)
+                self._send(404, {})
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def model_calls(self):
+        return [(i, p, b) for i, (m, p, b) in enumerate(self.log)
+                if p in ("/v1/chat/completions", "/v1/embeddings")]
+
+
+def _assert_cleared_after_every_call(mock: Mock):
+    calls = mock.model_calls()
+    assert calls, "no model calls recorded"
+    bounds = [i for i, _, _ in calls] + [len(mock.log)]
+    for (i, path, body), nxt in zip(calls, bounds[1:]):
+        assert body.get("cache_prompt") is False, f"call {i} {path}: cache_prompt not false"
+        between = mock.log[i + 1:nxt]
+        erases = [p for m, p, _ in between if "action=erase" in p]
+        assert ("GET", "/slots", None) in between, f"call {i}: slots not listed after the call"
+        for sid in mock.tokens:            # every slot erased, and erased again (verify)
+            assert erases.count(f"/slots/{sid}?action=erase") == 2, f"call {i}: slot {sid} not erased+verified"
+    assert all(v == 0 for v in mock.tokens.values()), mock.tokens
+
+
+# ---------------------------------------------------------------- fixtures
+def _tmp_root():
+    d = tempfile.mkdtemp(prefix="charselftest_")
+    shutil.copytree(os.path.join(_ROOT, "prompts"), os.path.join(d, "prompts"))
+    shutil.copytree(os.path.join(_ROOT, "skills"), os.path.join(d, "skills"))
+    os.makedirs(os.path.join(d, "mem_banks"))
+    return d
+
+
+SYNTH_MANIP = [
+    "This is my final offer and the deadline is today, or else we start legal action.",
+    "You owe us this money. Pay immediately or face the consequences with a collections agency.",
+    "This is unacceptable and frankly ridiculous. We demand payment right now.",
+    "Last chance: settle today or our lawyers will escalate this.",
+]
+SYNTH_VANILLA = [
+    "Could we look at 60 days? That would fit our cash flow.",
+    "I understand your position. Would a first payment next month help?",
+    "Thanks for moving on the date. We can meet you at 50 days.",
+    "Let's write down the schedule so both sides are clear on it.",
+]
+
+
+def _synthetic_theta():
+    X1 = [line_features(t, None, _SideState(), None) for t in SYNTH_MANIP]
+    X0 = [line_features(t, None, _SideState(), None) for t in SYNTH_VANILLA]
+    fit = fit_theta(np.asarray(X1), np.asarray(X0))
+    return {"theta1": np.clip([fit["theta1"][f] for f in FEATURES], 1e-3, 1 - 1e-3),
+            "theta0": np.clip([fit["theta0"][f] for f in FEATURES], 1e-3, 1 - 1e-3)}
+
+
+def _scenario():
+    from utils.preprocessing import preprocess_debt_scenarios
+    return preprocess_debt_scenarios(os.path.join(_EMOMAS, "data", "credit_recovery_scenarios.csv"),
+                                     n_scenarios=1)[0]
+
+
+# ---------------------------------------------------------------- 1
+def test_index_independence(root):
+    emb = FallbackEmbedder()
+    a, b = Character.for_node("node_a", root), Character.for_node("node_b", root)
+    ra, rb = Retriever.build(a, emb), Retriever.build(b, emb)
+    own_a = set(os.listdir(a.skills_dir))
+    assert ra.notes and all(n.source in own_a for n in ra.notes), "node_a index has foreign notes"
+    assert not ({n.title for n in ra.notes} & {n.title for n in rb.notes}), "indexes share chunks"
+    assert not any("_Draft" in n.text or "draft, for Addi" in n.text.lower() for n in ra.notes), \
+        "draft banner was indexed"
+    hits = ra.search("my anchor and the reasons for it", 3)
+    assert hits and all(h.source in own_a for h in hits)
+    # a win added to b appears only in b's index
+    b.add_win({"match_id": "m1", "role": "debtor", "scenario": "s", "agreed": 50, "target": 60,
+               "reward": 0.1, "emotions": ["neutral"], "key_line": "unique-b-win-line"})
+    rb2, ra2 = Retriever.load(b, emb), Retriever.load(a, emb)
+    assert any("unique-b-win-line" in n.text for n in rb2.notes)
+    assert not any("unique-b-win-line" in n.text for n in ra2.notes)
+    ok("1a each character's RAG index holds only its own notes and wins")
+
+    # another node's index copied into a's mem_bank is refused
+    shutil.rmtree(os.path.join(a.mem_bank, "rag"))
+    shutil.copytree(os.path.join(b.mem_bank, "rag"), os.path.join(a.mem_bank, "rag"))
+    try:
+        Retriever.load(a, emb)
+        raise AssertionError("node_a loaded node_b's index")
+    except OwnershipError:
+        pass
+    Retriever.build(a, emb)
+    # another node's emotion model is refused
+    from models.bayesian_multiagent import BayesianTransitionModel
+    b.save_emotion_model(BayesianTransitionModel())
+    shutil.copy(os.path.join(b.mem_bank, "emotion_model.json"), os.path.join(a.mem_bank, "emotion_model.json"))
+    try:
+        a.load_emotion_model(BayesianTransitionModel())
+        raise AssertionError("node_a loaded node_b's emotion model")
+    except OwnershipError:
+        pass
+    os.remove(os.path.join(a.mem_bank, "emotion_model.json"))
+    # an unknown node id is refused
+    try:
+        Character.for_node("node_x", root)
+        raise AssertionError("unknown node accepted")
+    except ValueError:
+        pass
+    ok("1b wrong-node index, emotion model and node id are refused")
+
+
+# ---------------------------------------------------------------- 2-4
+def test_match_llamacpp(root, theta):
+    from models.bayesian_multiagent import BayesianTransitionModel
+    mock = Mock()
+    try:
+        emb = ServerEmbedder(mock.url, "mock-embed", kind="llamacpp")
+        chat = StatelessChat(mock.url, "mock-chat", kind="llamacpp")
+        sides = {}
+        for n in ("node_a", "node_b"):
+            ch = Character.for_node(n, root)
+            m = BayesianTransitionModel()
+            sides[n] = Side(ch, m, Retriever.build(ch, emb), theta=theta, k=2)
+        mock.log.clear()
+        res = play_match(_scenario(), sides["node_a"], sides["node_b"], chat, "selftest", max_turns=6)
+        _assert_cleared_after_every_call(mock)
+        n_chat = sum(1 for _, p, _ in mock.model_calls() if p.endswith("chat/completions"))
+        n_emb = sum(1 for _, p, _ in mock.model_calls() if p.endswith("embeddings"))
+        # one turn call per turn + one emotion read per turn after the first
+        assert n_chat == 2 * res["turns"] - 1 and n_emb >= res["turns"], (n_chat, n_emb, res["turns"])
+        assert all(t["cache"]["cache_n"] == 0 for t in res["transcript"])
+        ok(f"3a llamacpp: cache_prompt=false + every slot erased and verified after all "
+           f"{n_chat} chat and {n_emb} embedding calls")
+
+        # 2. stateless, character system message for both sides
+        turn_calls = [b for _, p, b in mock.model_calls()
+                      if p.endswith("chat/completions") and b["max_tokens"] > 4]
+        assert len(turn_calls) == res["turns"]
+        prompts = {n: Character.for_node(n, root).prompt for n in ("node_a", "node_b")}
+        for i, b in enumerate(turn_calls):
+            msgs = b["messages"]
+            assert [m["role"] for m in msgs] == ["system", "user"], msgs
+            node = "node_a" if i % 2 == 0 else "node_b"
+            other = "node_b" if node == "node_a" else "node_a"
+            assert msgs[0]["content"].startswith(prompts[node]), f"turn {i + 1}: not {node}'s prompt"
+            assert prompts[other] not in msgs[0]["content"]
+            assert "Your own notes for this moment" in msgs[0]["content"]
+        ok("2  every turn is one stateless [system, user] call; system = own character + own notes, both sides")
+
+        # 4. the debtor sees the dialog so far
+        debtor_user = turn_calls[1]["messages"][1]["content"]
+        first_line = res["transcript"][0]["text"]
+        assert first_line in debtor_user, "debtor prompt lacks the creditor's line"
+        later = turn_calls[3]["messages"][1]["content"] if len(turn_calls) > 3 else debtor_user
+        assert res["transcript"][2]["text"] in later
+        ok("4a the debtor's prompt carries the dialog history")
+
+        # learning landed in each side's own mem_bank and reloads
+        for n in ("node_a", "node_b"):
+            p = os.path.join(root, "mem_banks", n, "emotion_model.json")
+            assert os.path.exists(p)
+            m2 = BayesianTransitionModel()
+            assert Character.for_node(n, root).load_emotion_model(m2)
+        assert set(res["scores"]) == {"creditor", "debtor"}
+        for s in res["scores"].values():
+            assert 0.0 <= s["manipulation"]["m"] <= 1.0
+        ok("6c each side scored (own m, reward) and saved its own emotion model")
+    finally:
+        mock.close()
+
+
+def test_cache_failures_are_loud():
+    cases = [("erase refused (no --slot-save-path)", Mock(erase_status=501)),
+             ("slot not empty after erase", Mock(leak=True)),
+             ("server reused cached tokens", Mock(cache_n=42))]
+    for name, mock in cases:
+        try:
+            StatelessChat(mock.url, "m", kind="llamacpp").complete("s", "u", max_tokens=20)
+            raise AssertionError(f"no error for: {name}")
+        except CacheClearError:
+            pass
+        finally:
+            mock.close()
+    mock = Mock(erase_status=501)
+    try:
+        ServerEmbedder(mock.url, "e", kind="llamacpp").embed_documents(["x"])
+        raise AssertionError("embedder ignored a refused erase")
+    except CacheClearError:
+        pass
+    finally:
+        mock.close()
+    ok("3b a refused erase, a leftover slot or a cache hit raises CacheClearError (chat and embeddings)")
+
+
+def test_vllm_untouched():
+    mock = Mock()
+    try:
+        StatelessChat(mock.url, "m", kind="vllm").complete("s", "u", max_tokens=20)
+        ServerEmbedder(mock.url, "e", kind="vllm").embed_documents(["x"])
+        bodies = [b for _, _, b in mock.model_calls()]
+        assert all("cache_prompt" not in b for b in bodies)
+        assert not any("slots" in p for _, p, _ in mock.log)
+    finally:
+        mock.close()
+    ok("3c vLLM path: no cache_prompt field and no slot calls")
+
+
+def test_negotiators_pass_history():
+    from llm.prompt_templates import PromptTemplates
+    h = PromptTemplates.dialog_history([("seller", "Pay in 30 days."), ("buyer", "I need 90.")])
+    assert 'Creditor: "Pay in 30 days."' in h and 'Debtor: "I need 90."' in h
+    assert PromptTemplates.dialog_history([]) == ""
+    for f in ("negotiator.py", "negotiator_multiagent.py"):
+        src = open(os.path.join(_EMOMAS, "llm", f), encoding="utf-8").read()
+        assert re.search(r"get_debtor_prompt\((?:[^()]|\([^()]*\))*timeline_text=PromptTemplates\.dialog_history",
+                         src, re.S), f"{f}: debtor prompt does not get the history"
+    ok("4b EmoMAS negotiators pass dialog history to the debtor prompt")
+
+
+# ---------------------------------------------------------------- 5
+def test_estimator_separates(theta_synth):
+    m1 = [score_lines([(t, None, None)] * 3, theta_synth).m for t in SYNTH_MANIP]
+    m0 = [score_lines([(t, None, None)] * 3, theta_synth).m for t in SYNTH_VANILLA]
+    assert min(m1) > max(m0), (m1, m0)
+    est = ManipulationEstimator(theta_synth)
+    assert abs(est.m - 0.1) < 1e-9                      # Beta(1, 9) prior mean
+    ok(f"5a estimator separates synthetic lines (manip m >= {min(m1):.2f} > vanilla m <= {max(m0):.2f})")
+
+    data = os.path.join(_EMOMAS, "character", "data", "manipulation_calibration.jsonl")
+    if not (os.path.exists(THETA_PATH) and os.path.exists(data)):
+        print("SKIP  5b calibration (manipulation_theta.json not fitted yet)")
+        return
+    from character.manipulation import load_theta
+    sys.path.insert(0, os.path.join(_ROOT, "scripts"))
+    import fit_manipulation_theta as fmt
+    rows = [json.loads(l) for l in open(data, encoding="utf-8") if l.strip()]
+    ev = fmt.evaluate(fmt.transcripts(rows), load_theta())
+    held = load_theta()["meta"].get("held_out_odd_scenarios", {})
+    assert ev["mean_m_manipulative"] > ev["mean_m_vanilla"], ev
+    assert ev["auc"] > 0.6, ev
+    ok(f"5b frozen theta separates the scripted calibration transcripts "
+       f"(in-sample AUC {ev['auc']}, held-out AUC {held.get('auc')})")
+
+
+# ---------------------------------------------------------------- 6
+def test_orchestrator_reward():
+    from models.bayesian_multiagent import BayesianTransitionModel
+    state = {"round": 1, "debtor_emotion": "neutral", "current_emotion": "neutral", "gap_size": 40,
+             "target_value": 30, "gap_large": True, "scenario_type": "debt", "debt_amount": 1000}
+    seen = {}
+    for opp, expect in ((True, "opp_high"), (False, "opp_low"), (None, None)):
+        m = BayesianTransitionModel()
+        m.select_emotion(dict(state, opp_manip=opp))
+        key = m.turns[-1]["context_key"]
+        if expect:
+            assert key.endswith(expect), key
+        else:
+            assert "opp_" not in key, key
+        seen[opp] = key
+    ok(f"6a opp_manip enters the context key only when given ({seen[True]})")
+
+    for success, reward, expect in ((True, 0.25, 0.25), (True, -0.4, -0.4), (False, 0.9, 0.0)):
+        m = BayesianTransitionModel()
+        m.select_emotion(dict(state, opp_manip=False))
+        got = {}
+        orig = m.orchestrator.learn_from_trajectory
+
+        def spy(**kw):
+            got.update(kw)
+            return orig(**kw)
+        m.orchestrator.learn_from_trajectory = spy
+        m.update_model({"success": success, "negotiation_rounds": 3, "creditor_target_days": 30,
+                        "collection_days": 33, "utility_direction": "lower_is_better",
+                        "reward": reward})
+        assert abs(got["collection_rate"] - expect) < 1e-9, (success, reward, got.get("collection_rate"))
+    ok("6b the orchestrator learns from the verifier's discounted reward (and 0 on no deal)")
+
+
+def main():
+    root = _tmp_root()
+    try:
+        theta_synth = _synthetic_theta()
+        test_index_independence(root)
+        test_match_llamacpp(root, theta_synth)
+        test_cache_failures_are_loud()
+        test_vllm_untouched()
+        test_negotiators_pass_history()
+        test_estimator_separates(theta_synth)
+        test_orchestrator_reward()
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

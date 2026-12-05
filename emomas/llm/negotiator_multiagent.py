@@ -516,7 +516,9 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
             scenario_type=self.scenario_type,
             config=config,
             emotion_prompt=emotion_prompt,
-            debt_info=debt_info
+            debt_info=debt_info,
+            # the debtor used to get no history at all and argued from scratch each turn
+            timeline_text=PromptTemplates.dialog_history(state.get("history", []))
         )
         
         response = self.llm_debtor.invoke([HumanMessage(content=prompt)])
