@@ -9,5 +9,28 @@ emomas/results/
 *.log
 *.gguf
 
+# keys, credentials, model weights and local databases never go to the remote
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+*.safetensors
+*.bin
+*.pt
+*.onnx
+*.sqlite
+*.sqlite3
+*.db
+hf_cache/
+.oxy/
+
+# out-of-scope offensive repos stay off the repo entirely (CLAUDE.md section 0)
+_out_of_scope/
+artex/
+hexstrike/
+strix/
+pentagi/
+
 # generated from slots.yaml by scripts/apply_slots.py
 docker-compose.slots.yml

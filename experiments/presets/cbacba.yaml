@@ -1,0 +1,10 @@
+# Inherits base.yaml. The "cbacba" loop: matches rotate through the slots in the
+# order C, B, A, C, B, A -- C vs B, B vs A, A vs C, then the same three again --
+# with learning carried across all of them (one run, one match-script call).
+# The first slot of each pair opens as creditor; swap replays it with roles flipped.
+run:
+  name: cbacba
+match:
+  pairs: "c-b,b-a,a-c,c-b,b-a,a-c"
+  rounds: 1
+  swap: true
