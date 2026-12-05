@@ -1,6 +1,7 @@
 # Character dialogue: pods negotiate with each other (design, not built)
 
-Status: draft for review. No code yet. The retrieval backend is still open (§6).
+Status: Stage 1 is built (`emomas/character/`, CLAUDE.md §6c). Stage 2 was
+dropped on 2026-12-05 (see below).
 
 ## Goal
 
@@ -41,7 +42,16 @@ call sends `cache_prompt: false`; vLLM doesn't get that field.
 - This stage proves the loop and the prompts before any of the networking
   changes.
 
-## Stage 2: in pods, with the verifier as arena and relay
+## Stage 2: in pods, with the verifier as arena and relay — DROPPED
+
+**Dropped by Addi on 2026-12-05.** The two-way verifier relay will not be
+built. Character matches stay on the host (Stage 1) exactly as they are. In
+the pods the reward channel stays **push-only** (CLAUDE.md §3.6,
+`proposals/reward_channel/DESIGN.md`): the verifier pushes rewards, pods only
+receive them and never send replies or utterances back. No relay code was
+ever written. Everything below in this section, the `MatchEnd` delivery in
+"Scoring" and "§3 isolation changes" are kept only as a record of the
+rejected design.
 
 Pods never connect to each other. The verifier runs the match and relays each
 line over the per-pod `reward_*_net` networks that already exist. Those links
@@ -95,7 +105,7 @@ more days (`higher_is_better` against `debtor_target_days`).
 - Pairings rotate A–B, then B–C, then C–A. Every character meets both others in
   both roles.
 
-## §3 isolation changes
+## §3 isolation changes (not applied: Stage 2 dropped, rule 6 stays push-only)
 
 - **Rule 6 changes** from "push-only reward channel" to "verifier-driven
   request/response on `reward_x_net`".
@@ -226,5 +236,5 @@ def build_index(node_id, sources: Iterable[Doc], backend: str, out_dir) -> Index
 ## Out of scope
 
 The ring stays vector-only. No offensive repos. No real people in the notes.
-Outcome intake stays verifier-internal, because the verifier now runs the
-match itself.
+No two-way verifier relay (Stage 2 dropped 2026-12-05): the reward channel
+stays push-only, and pods never send text back to the verifier.

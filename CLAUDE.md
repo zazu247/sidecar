@@ -243,7 +243,9 @@ and the role swap, in `emomas/character/schedule.py`).
 - Notes under `characters/*/notes/` are drafts for Addi to edit.
 - *Check:* `python emomas/character/selftest.py` (mock llama-server; no models)
   and `python scripts/characters.py validate`.
-- Stage 2 (verifier relay between pods) is not built.
+- Stage 2 (two-way verifier relay between pods) was dropped by Addi on
+  2026-12-05 and will not be built. Character matches stay on the host; the
+  reward channel stays push-only (§3.6): pods receive rewards, never reply.
 
 ---
 
