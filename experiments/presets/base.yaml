@@ -8,14 +8,16 @@ run:
   seed: 0                  # best effort: Python side only; model-server sampling is not pinned
 
 slots:                     # which character sits in which slot for this run
-  a: grace
+  a: fool_of_the_endless
   b: van_hohenheim
-  c: fool_of_the_endless
+  c: grace                 # the CBACBA loop starts and ends with C
 
 match:
-  pairs: "a-b,b-c,c-a"
-  rounds: 1
-  swap: true               # replay each pairing with roles swapped
+  # One-way CBACBA loop (Addi's rule): C->B, B->A, A->C; the first-named slot
+  # opens and plays creditor. "rounds" = laps of the whole loop.
+  pairs: "c-b,b-a,a-c"
+  rounds: 2
+  swap: false              # true would replay each pair with roles reversed (breaks the rule)
   scenarios: 1
   max_turns: 8
   k: 3                     # retrieval depth; 0 = retrieval OFF (no notes retrieved)

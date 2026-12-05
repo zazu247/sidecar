@@ -10,8 +10,8 @@ comes from emomas/character/schedule.py.
   # servers: chat on :8080, embeddings on :8081 (llama-server, see DESIGN.md)
   $env:LLM_SERVER='llamacpp'; $env:VLLM_ENDPOINT='http://127.0.0.1:8080/v1'
   $env:VLLM_MODEL='qwen2.5-7b-instruct'; $env:EMBED_ENDPOINT='http://127.0.0.1:8081/v1'
-  python scripts/run_character_match.py --pairs a-b --scenarios 1 --max-turns 8
-  python scripts/run_character_match.py --pairs a-b --slot_b example_experimental
+  python scripts/run_character_match.py                      # default: C->B, B->A, A->C x2
+  python scripts/run_character_match.py --pairs c-b --rounds 1 --slot_b example_experimental
   python scripts/run_character_match.py --build-only          # (re)build the 3 indexes
 
 Writes one JSON per match to emomas/results/character_matches/.
@@ -61,9 +61,12 @@ def print_turn(e) -> None:
 
 def main(argv) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pairs", default="", help="e.g. 'a-b,b-c'; default: schedule.PAIRINGS")
-    ap.add_argument("--rounds", type=int, default=1)
-    ap.add_argument("--no-swap", action="store_true", help="do not replay each pairing with roles swapped")
+    ap.add_argument("--pairs", default="",
+                    help="e.g. 'c-b,b-a' (first-named opens as creditor); default: schedule.PAIRINGS")
+    ap.add_argument("--rounds", type=int, default=schedule.LAPS, help="laps of the whole pair list")
+    ap.add_argument("--swap", action="store_true",
+                    help="also replay each pair with roles reversed (breaks the one-way rule)")
+    ap.add_argument("--no-swap", action="store_true", help="no-op, kept for old callers (no swap is the default)")
     ap.add_argument("--scenarios", type=int, default=1)
     ap.add_argument("--max-turns", type=int, default=8)
     ap.add_argument("--k", type=int, default=3, help="notes retrieved per turn")
@@ -96,7 +99,7 @@ def main(argv) -> int:
     os.makedirs(OUT, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     summary = []
-    for rnd, cred, debt in schedule.matches(pairings, a.rounds, swap_roles=not a.no_swap):
+    for rnd, cred, debt in schedule.matches(pairings, a.rounds, swap_roles=a.swap and not a.no_swap):
         for node in (cred, debt):
             if node not in sides:
                 sides[node] = make_side(node, cast[node], embedder, theta, a.k, a.rebuild)

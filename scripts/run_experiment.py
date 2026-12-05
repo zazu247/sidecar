@@ -228,8 +228,8 @@ def match_args(cfg: Dict[str, Any], seed_supported: bool) -> List[str]:
             "--max-turns", str(m["max_turns"]), "--k", str(m["k"])]
     for s in SLOT_KEYS:
         args += [f"--slot_{s}", cfg["slots"][s]]
-    if not m.get("swap", True):
-        args.append("--no-swap")
+    if m.get("swap"):
+        args.append("--swap")
     if cfg["run"].get("reset_at_start"):
         args.append("--rebuild")
     if seed_supported and cfg["run"].get("seed") is not None:

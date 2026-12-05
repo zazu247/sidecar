@@ -201,8 +201,13 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
 
 ## 6c. Character matches — `emomas/character/` (Stage 1, host)
 Design: `proposals/character_dialogue/DESIGN.md`. Two characters negotiate a
-debt scenario turn by turn (`scripts/run_character_match.py`; which slots meet,
-and the role swap, in `emomas/character/schedule.py`).
+debt scenario turn by turn (`scripts/run_character_match.py`; which slots meet
+in `emomas/character/schedule.py`).
+- **Schedule rule (Addi, 2026-12-05): the one-way CBACBA loop.** C→B, B→A,
+  A→C, two laps (6 matches), no role swaps, no doubling back. The first-named
+  slot opens and plays creditor. grace sits in node_c so the loop starts and
+  ends with her. This is the default of `schedule.py` and the base preset;
+  overrides (`--pairs/--rounds/--swap`) are for one-off runs only.
 - **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
   networks and keys. The character is swappable: `characters/<id>/character.md`
   (YAML front matter, schema `SCHEMA` in `character/character.py`, + persona

@@ -93,17 +93,24 @@ verifier. §5 forbids raw text on the *ring*. The ring stays vector-only, so
 this is a separate, scoped channel: dialogue text only. The verifier caps each
 utterance's length and strips control characters.
 
-## Role mapping (assumption, needs Addi's OK)
+## Schedule and roles: the one-way CBACBA loop (Addi's rule, 2026-12-05)
 
 The debt scenario has a **creditor**, who wants fewer days to payment
 (`lower_is_better` against `creditor_target_days`), and a **debtor**, who wants
 more days (`higher_is_better` against `debtor_target_days`).
 
-- In each round, one pod plays creditor and the other plays debtor, using the
-  scenario's role template under its own character.
-- The two pods swap roles in the next round on the same scenario.
-- Pairings rotate A–B, then B–C, then C–A. Every character meets both others in
-  both roles.
+- The loop is strictly one-way: **C → B, then B → A, then A → C**, walked as
+  **two laps** (6 matches). No role swaps, no doubling back.
+- In each match the **first-named slot opens and plays creditor**; the second
+  is the debtor. Lap 2 repeats lap 1 exactly, roles included.
+- Because the loop starts and ends with C, grace sits in node_c
+  (`slots.yaml`: node_a fool_of_the_endless, node_b van_hohenheim, node_c
+  grace). The default schedule therefore reads grace → van_hohenheim,
+  van_hohenheim → fool_of_the_endless, fool_of_the_endless → grace, ×2.
+- Code: `emomas/character/schedule.py` (`PAIRINGS`, `LAPS = 2`,
+  `SWAP_ROLES = False`, `OPENER_ROLE = "creditor"`); the base preset matches.
+  `--pairs/--rounds/--swap` still override it for one run.
+- (Superseded: the earlier draft rotated A–B, B–C, C–A with a role swap.)
 
 ## §3 isolation changes (not applied: Stage 2 dropped, rule 6 stays push-only)
 

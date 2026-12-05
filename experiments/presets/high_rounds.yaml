@@ -1,4 +1,4 @@
-# Inherits base.yaml (base deep-merged with this file): five rounds per pairing.
+# Inherits base.yaml (base deep-merged with this file): five laps of the loop.
 run:
   name: high_rounds
 match:

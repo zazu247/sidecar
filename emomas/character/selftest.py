@@ -202,7 +202,12 @@ def test_index_independence(root):
     assert hits and all(h.source in own_a for h in hits)
     titles = [n.title for n in ra.notes]
     assert len(titles) == len(set(titles)), "duplicate chunk titles"
-    assert len(ra.notes) == len(own_a), "short notes should be one chunk each"
+    # every note file is indexed (long notes may split into several chunks; the
+    # cast in slots.yaml decides which character's notes these are)
+    nonempty = {f for f in own_a if f.endswith(".md")
+                and open(os.path.join(a.skills_dir, f), encoding="utf-8").read().strip()}
+    assert {n.source for n in ra.notes} == nonempty and len(ra.notes) >= len(nonempty), \
+        "a non-empty note file was not indexed"
     # a win added to b appears only in b's index
     b.add_win({"match_id": "m1", "role": "debtor", "scenario": "s", "agreed": 50, "target": 60,
                "reward": 0.1, "emotions": ["neutral"], "key_line": "unique-b-win-line"})
@@ -676,6 +681,46 @@ def test_perception(root, theta):
        "per-turn trace + markdown carry emotion, agents, context, temperature, read")
 
 
+def test_schedule():
+    from character import schedule
+    from character.character import read_slots
+    got = list(schedule.matches())
+    lap = [("node_c", "node_b"), ("node_b", "node_a"), ("node_a", "node_c")]
+    assert [(c, d) for _, c, d in got] == lap * 2, got
+    assert [r for r, _, _ in got] == [1, 1, 1, 2, 2, 2]
+    seen = {(c, d) for _, c, d in got}
+    assert not any((d, c) in seen for c, d in seen), "a pair is played back the other way"
+    assert schedule.OPENER_ROLE == "creditor" and not schedule.SWAP_ROLES and schedule.LAPS == 2
+    assert schedule.parse_pairs("c-b,b-a,a-c") == lap
+    # the opener (first-named, creditor) speaks turn 1
+    mock = Mock()
+    try:
+        emb = FallbackEmbedder()
+        root = _tmp_root()
+        try:
+            from models.bayesian_multiagent import BayesianTransitionModel
+            sides = {n: Side(Character.for_slot(n, root), BayesianTransitionModel(),
+                             Retriever.build(Character.for_slot(n, root), emb), theta=_synthetic_theta(), k=1)
+                     for n in ("node_c", "node_b")}
+            mock.turn = 0
+            res = play_match(_scenario(), sides["node_c"], sides["node_b"],
+                             StatelessChat(mock.url, "m", kind="llamacpp"), "sched", max_turns=2)
+            assert res["transcript"][0]["node"] == "node_c" and res["transcript"][0]["role"] == "creditor"
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+    finally:
+        mock.close()
+    # the real cast and the base preset follow the rule
+    cast = read_slots(_ROOT)
+    names = [f"{cast[c]}->{cast[d]}" for _, c, d in got]
+    import yaml
+    base = yaml.safe_load(open(os.path.join(_ROOT, "experiments", "presets", "base.yaml"), encoding="utf-8"))
+    assert schedule.parse_pairs(base["match"]["pairs"]) == lap and base["match"]["rounds"] == 2
+    assert base["match"]["swap"] is False and base["slots"] == {s[-1]: cast[s] for s in cast}
+    ok("10 default schedule is the one-way CBACBA loop [C->B, B->A, A->C] x2, no swaps, opener = creditor "
+       f"speaks first; base preset matches; cast: {', '.join(names[:3])} x2")
+
+
 def main():
     root = _tmp_root()
     try:
@@ -691,6 +736,7 @@ def main():
         test_swap_round_trip(root, theta_synth)
         test_structured_moves(root, theta_synth)
         test_perception(root, theta_synth)
+        test_schedule()
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")
