@@ -1,0 +1,41 @@
+# Default experiment config. Every other preset is deep-merged over this file:
+# a preset only lists the keys it changes. Command-line --set key.path=value
+# overrides are applied last.
+
+run:
+  name: base
+  reset_at_start: true     # archive each character's emotion model + wins, rebuild RAG
+  seed: 0                  # best effort: Python side only; model-server sampling is not pinned
+
+slots:                     # which character sits in which slot for this run
+  a: anchor
+  b: bridge
+  c: closer
+
+match:
+  pairs: "a-b,b-c,c-a"
+  rounds: 1
+  swap: true               # replay each pairing with roles swapped
+  scenarios: 1
+  max_turns: 8
+  k: 3                     # retrieval depth; 0 = retrieval OFF (no notes retrieved)
+
+servers:
+  manage: true             # false: only health-check, never start or stop servers
+  chat:
+    exe: "C:\\Users\\zazu2\\llm_local\\llama.cpp\\llama-server.exe"
+    model: "C:\\Users\\zazu2\\llm_local\\models\\Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+    host: "127.0.0.1"
+    port: 8080
+    model_name: "qwen2.5-7b-instruct"
+    extra_args: ["-ngl", "99", "-c", "8192", "--no-cache-prompt", "--cache-ram", "0",
+                 "--slot-save-path", "C:\\Users\\zazu2\\llm_local\\slots_chat"]
+  embed:
+    exe: "C:\\Users\\zazu2\\llm_local\\llama.cpp\\llama-server.exe"
+    model: "C:\\Users\\zazu2\\llm_local\\models\\Qwen3-Embedding-0.6B-Q8_0.gguf"
+    host: "127.0.0.1"
+    port: 8081
+    model_name: "qwen3-embedding-0.6b"
+    extra_args: ["--embedding", "--pooling", "last", "-ub", "8192", "-b", "8192", "-c", "8192",
+                 "-ngl", "0", "--no-cache-prompt", "--cache-ram", "0",
+                 "--slot-save-path", "C:\\Users\\zazu2\\llm_local\\slots_embed"]

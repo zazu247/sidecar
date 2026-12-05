@@ -1,0 +1,5 @@
+# Inherits base.yaml (base deep-merged with this file): retrieval switched off.
+run:
+  name: no_retrieval
+match:
+  k: 0
