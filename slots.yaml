@@ -4,6 +4,6 @@
 # The slot (node_a/b/c = NODE_ID) owns isolation, networks and keys. State is
 # kept per slot AND character in mem_banks/<slot>/<character_id>/, so a
 # character swapped out and back into the same slot resumes where it left off.
-node_a: anchor
-node_b: bridge
-node_c: closer
+node_a: grace
+node_b: van_hohenheim
+node_c: fool_of_the_endless

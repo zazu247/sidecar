@@ -8,9 +8,9 @@ run:
   seed: 0                  # best effort: Python side only; model-server sampling is not pinned
 
 slots:                     # which character sits in which slot for this run
-  a: anchor
-  b: bridge
-  c: closer
+  a: grace
+  b: van_hohenheim
+  c: fool_of_the_endless
 
 match:
   pairs: "a-b,b-c,c-a"
