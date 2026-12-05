@@ -1,0 +1,235 @@
+# EmoMAS Sidecar — Phase 1 topology (defensive / non-offensive build)
+#
+# Three sealed negotiation-reasoning pods + shared stateless inference +
+# write-only observability. NO exploitation, NO remote attack workers,
+# NO cairn-dispatcher, NO remote_egress network.
+#
+# Isolation model (CLAUDE.md §3):
+#   - Every network a pod joins is `internal: true` -> no pod has internet egress.
+#   - Each pod reaches ONLY: its own Postgres (pod_*_net), its two adjacent ring
+#     links (one in, one out), its OWN link to coherence_vllm (inference_*), and
+#     its OWN link to cairn-server (cairn_*).
+#   - Two pods share exactly one network: the ring link between them. There is
+#     no network that all three pods (or any non-adjacent pair) share.
+#   - Ring networks are 2-member each. Docker membership is the hard boundary;
+#     one-way A->B->C->A flow + HMAC is enforced by the ring daemon.
+#   - Each pod receives only its two ring keys (per-service secrets).
+#   - The dashboard port is published from a network only cairn-server joins.
+#
+# Check the topology statically:  python scripts/check_isolation.py
+# Validate without building:      docker compose -f docker-compose.sidecar.yml config
+# Fetch model weights once (the only service with egress; run, then it exits):
+#                                 docker compose -f docker-compose.sidecar.yml --profile fetch run --rm model-fetch
+# Bring up infra only:            docker compose -f docker-compose.sidecar.yml up -d \
+#                                   postgres_a postgres_b postgres_c cairn-server
+#
+# Secrets/config come from the default .env (see .env.example); ring keys from
+# ./secrets (see gen-ring-secrets.sh).
+
+x-pod-common: &pod-common
+  build:
+    context: ./emomas
+    dockerfile: Dockerfile.pod          # CPU pod image (Phase 2)
+  restart: unless-stopped
+
+services:
+  # ---------- Databases (one per pod, mutually unreachable) ----------
+  postgres_a:
+    image: postgres:16
+    container_name: postgres_a
+    environment:
+      POSTGRES_DB: emomas
+      POSTGRES_USER: node_a
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_A:?set in .env}
+    volumes: ["pgdata_a:/var/lib/postgresql/data"]
+    networks: [pod_a_net]
+    restart: unless-stopped
+
+  postgres_b:
+    image: postgres:16
+    container_name: postgres_b
+    environment:
+      POSTGRES_DB: emomas
+      POSTGRES_USER: node_b
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_B:?set in .env}
+    volumes: ["pgdata_b:/var/lib/postgresql/data"]
+    networks: [pod_b_net]
+    restart: unless-stopped
+
+  postgres_c:
+    image: postgres:16
+    container_name: postgres_c
+    environment:
+      POSTGRES_DB: emomas
+      POSTGRES_USER: node_c
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_C:?set in .env}
+    volumes: ["pgdata_c:/var/lib/postgresql/data"]
+    networks: [pod_c_net]
+    restart: unless-stopped
+
+  # ---------- One-shot model download (the only container with egress) ----------
+  # Not part of `up`: it sits behind the "fetch" profile. It fills hf_cache so
+  # coherence_vllm can run with no internet route at all.
+  model-fetch:
+    image: vllm/vllm-openai:latest
+    profiles: ["fetch"]
+    entrypoint: ["huggingface-cli", "download", "${VLLM_MODEL:-Qwen/Qwen2-7B-Instruct}"]
+    environment:
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+    volumes: ["hf_cache:/root/.cache/huggingface"]
+    networks: [fetch_egress]
+
+  # ---------- Shared stateless inference (zero session memory) ----------
+  coherence_vllm:
+    image: vllm/vllm-openai:latest
+    container_name: coherence_vllm
+    command: >
+      --model ${VLLM_MODEL:-Qwen/Qwen2-7B-Instruct}
+      --max-model-len 8192
+      --gpu-memory-utilization 0.8
+    environment:
+      HF_HUB_OFFLINE: "1"               # weights come from hf_cache (model-fetch)
+    volumes: ["hf_cache:/root/.cache/huggingface:ro"]
+    # One internal link per pod; the pods never share a network through vLLM.
+    networks: [inference_a, inference_b, inference_c]
+    # Requires a GPU host. Uncomment on a machine with NVIDIA runtime:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  # ---------- Observability (write-only; dashboard on :8000) ----------
+  cairn-server:
+    build:
+      context: ./cairn
+      dockerfile: Dockerfile
+    image: cairn-app
+    container_name: cairn-server
+    command: ["uv", "run", "cairn", "serve", "--host", "0.0.0.0", "--no-access-log"]
+    # Published from cairn_ui, which no pod joins.
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["cairn_data:/root/.local/share/cairn/"]
+    networks: [cairn_ui, cairn_a, cairn_b, cairn_c]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/projects', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 3s
+    restart: unless-stopped
+  # NOTE: cairn-dispatcher is intentionally omitted (it mounts the Docker
+  # socket to launch agent containers). Do not add it to this file.
+
+  # ---------- Pods (identical engine, different identity) ----------
+  node_a:
+    <<: *pod-common
+    container_name: node_a
+    environment:
+      NODE_ID: node_a
+      CHARACTER_PROMPT: /prompts/node_a.md
+      PG_DSN: postgres://node_a:${POSTGRES_PASSWORD_A}@postgres_a:5432/emomas
+      VLLM_ENDPOINT: http://coherence_vllm:8000/v1
+      CAIRN_ENDPOINT: http://cairn-server:8000
+      RING_OUT: ring_a_to_b          # sends to node_b
+      RING_IN: ring_c_to_a           # receives from node_c
+      RING_HMAC_OUT_FILE: /run/secrets/ring_a_to_b
+      RING_HMAC_IN_FILE: /run/secrets/ring_c_to_a
+      RING_PEER_HOST: node_b
+      RING_LISTEN_PORT: "9100"
+      RING_PEER_PORT: "9100"
+      RING_VECTOR_DIM: "512"
+      RING_EPSILON: "0.001"
+    secrets: [ring_a_to_b, ring_c_to_a]
+    volumes:
+      - ./prompts/node_a.md:/prompts/node_a.md:ro
+      - ./skills/node_a:/skills:ro
+      - ./mem_banks/node_a:/mem_bank
+    networks: [pod_a_net, ring_a_to_b, ring_c_to_a, inference_a, cairn_a]
+    depends_on:
+      postgres_a: { condition: service_started }
+      cairn-server: { condition: service_started }
+
+  node_b:
+    <<: *pod-common
+    container_name: node_b
+    environment:
+      NODE_ID: node_b
+      CHARACTER_PROMPT: /prompts/node_b.md
+      PG_DSN: postgres://node_b:${POSTGRES_PASSWORD_B}@postgres_b:5432/emomas
+      VLLM_ENDPOINT: http://coherence_vllm:8000/v1
+      CAIRN_ENDPOINT: http://cairn-server:8000
+      RING_OUT: ring_b_to_c          # sends to node_c
+      RING_IN: ring_a_to_b           # receives from node_a
+      RING_HMAC_OUT_FILE: /run/secrets/ring_b_to_c
+      RING_HMAC_IN_FILE: /run/secrets/ring_a_to_b
+      RING_PEER_HOST: node_c
+      RING_LISTEN_PORT: "9100"
+      RING_PEER_PORT: "9100"
+      RING_VECTOR_DIM: "512"
+      RING_EPSILON: "0.001"
+    secrets: [ring_b_to_c, ring_a_to_b]
+    volumes:
+      - ./prompts/node_b.md:/prompts/node_b.md:ro
+      - ./skills/node_b:/skills:ro
+      - ./mem_banks/node_b:/mem_bank
+    networks: [pod_b_net, ring_b_to_c, ring_a_to_b, inference_b, cairn_b]
+    depends_on:
+      postgres_b: { condition: service_started }
+      cairn-server: { condition: service_started }
+
+  node_c:
+    <<: *pod-common
+    container_name: node_c
+    environment:
+      NODE_ID: node_c
+      CHARACTER_PROMPT: /prompts/node_c.md
+      PG_DSN: postgres://node_c:${POSTGRES_PASSWORD_C}@postgres_c:5432/emomas
+      VLLM_ENDPOINT: http://coherence_vllm:8000/v1
+      CAIRN_ENDPOINT: http://cairn-server:8000
+      RING_OUT: ring_c_to_a          # sends to node_a
+      RING_IN: ring_b_to_c           # receives from node_b
+      RING_HMAC_OUT_FILE: /run/secrets/ring_c_to_a
+      RING_HMAC_IN_FILE: /run/secrets/ring_b_to_c
+      RING_PEER_HOST: node_a
+      RING_LISTEN_PORT: "9100"
+      RING_PEER_PORT: "9100"
+      RING_VECTOR_DIM: "512"
+      RING_EPSILON: "0.001"
+    secrets: [ring_c_to_a, ring_b_to_c]
+    volumes:
+      - ./prompts/node_c.md:/prompts/node_c.md:ro
+      - ./skills/node_c:/skills:ro
+      - ./mem_banks/node_c:/mem_bank
+    networks: [pod_c_net, ring_c_to_a, ring_b_to_c, inference_c, cairn_c]
+    depends_on:
+      postgres_c: { condition: service_started }
+      cairn-server: { condition: service_started }
+
+secrets:
+  ring_a_to_b: { file: ./secrets/ring_a_to_b.key }
+  ring_b_to_c: { file: ./secrets/ring_b_to_c.key }
+  ring_c_to_a: { file: ./secrets/ring_c_to_a.key }
+
+networks:
+  pod_a_net:    { internal: true }
+  pod_b_net:    { internal: true }
+  pod_c_net:    { internal: true }
+  ring_a_to_b:  { internal: true }
+  ring_b_to_c:  { internal: true }
+  ring_c_to_a:  { internal: true }
+  inference_a:  { internal: true }
+  inference_b:  { internal: true }
+  inference_c:  { internal: true }
+  cairn_a:      { internal: true }
+  cairn_b:      { internal: true }
+  cairn_c:      { internal: true }
+  cairn_ui:     {}                  # not internal: dashboard UI; cairn-server only
+  fetch_egress: {}                  # model-fetch only (profile "fetch")
+
+volumes:
+  pgdata_a: {}
+  pgdata_b: {}
+  pgdata_c: {}
+  cairn_data: {}
+  hf_cache: {}

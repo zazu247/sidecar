@@ -1,0 +1,34 @@
+# EmoMAS sidecar pod image (CPU-only: reasoning core + dual encoders).
+# The GPU model lives in the separate stateless `coherence_vllm` container;
+# this image only holds the CPU brains and talks to vLLM over HTTP.
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HF_HOME=/mem_bank/.hf_cache \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# Build deps for psycopg/torch wheels, then slim down.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python deps first for layer caching. Torch CPU wheels from the
+# CPU index keep the image from pulling CUDA.
+COPY requirements.txt requirements.pod.txt ./
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch \
+    && pip install -r requirements.txt \
+    && pip install -r requirements.pod.txt
+
+# App code (prompts/skills/mem_bank are mounted at runtime by compose).
+COPY . /app
+
+# Non-root runtime.
+RUN useradd -m pod && chown -R pod /app
+USER pod
+
+# Entry: seam check (Phase 2) then the vector-ring daemon (Phase 3).
+# pod_entry falls back to an idle heartbeat if the ring isn't configured.
+CMD ["python", "-I", "pod_entry.py"]

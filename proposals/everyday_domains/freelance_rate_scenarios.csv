@@ -1,0 +1,6 @@
+Case_ID,Service,Client_Type,Project_Hours,Freelancer_Target_Rate_USD_per_hour,Client_Opening_Offer_USD_per_hour,Client_Budget_Note,Emotional_Trigger,Objective_Risk,Compromise_Lever,Decision_Dilemma,Outcome,Agreed_Value,Manipulation_Flag
+1,Logo design,Small bakery,12,55,35,Fixed budget of about $500,Client says other designers charge less,Undercharging sets a low anchor for future work,Offer two revision rounds instead of three,Rate vs. landing a repeat client,agreement,50,no
+2,Bookkeeping catch-up,Hair salon,20,45,30,Owner is stressed about a filing deadline,Owner is anxious and short on time,Scope creep if records are messier than described,Weekly check-ins at the lower rate,Faster start vs. full rate,agreement,46,no
+3,Website copy,Local gym,8,70,40,Marketing budget already spent this quarter,Client frustrated by a previous writer,Unpaid rewrites,"Deliver in two phases, pay per phase",Lower rate now vs. walk away,walk_away,,no
+4,Tutoring (algebra),Parent of a 9th grader,10,40,35,Wants a package discount,Parent worried about a failing grade,Cancellations without notice,10-session prepaid package,Small discount vs. guaranteed hours,agreement,38,no
+5,Furniture assembly,Apartment tenant,3,35,25,Moving out on Friday,Tenant under time pressure,Missing parts adds hours,Flat fee with a parts caveat,Flat fee vs. hourly,agreement,37,no

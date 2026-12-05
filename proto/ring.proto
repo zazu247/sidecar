@@ -1,0 +1,14 @@
+syntax = "proto3";
+package emomas.ring.v1;
+
+// Vector-only ring packet. Carries NO raw text, NO peer IDs, NO objective IDs.
+// z_out_fp16 is a split-slice concatenation of the semantic-encoder slice and
+// the affect (Ekman) slice — never an element-wise sum of hidden vectors.
+message RingPacket {
+  uint64 sequence_num      = 1; // monotonic per-link counter
+  int64  timestamp_unix_ms = 2; // heartbeat / delta-gating clock
+  uint32 vector_dim        = 3; // e.g. 512 or 1024
+  bytes  z_out_fp16        = 4; // LayerNorm(alpha*f_i(z_in) + beta*p_i + gamma*u_t + lambda_e*v_e)
+  float  delta_norm        = 5; // ||z_out - z_in|| for idle short-circuiting
+  bytes  hmac_sha256       = 6; // pairwise per-link signature
+}

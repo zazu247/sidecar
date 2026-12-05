@@ -1,0 +1,6 @@
+Case_ID,Filer_Type,Balance_Owed_USD,Reason_Balance_Owed,Taxpayer_Target_Monthly_Payment_USD,Agency_Proposed_Monthly_Payment_USD,Filing_Status_Note,Emotional_Trigger,Objective_Risk,Compromise_Lever,Decision_Dilemma,Outcome,Agreed_Value,Manipulation_Flag
+1,Gig driver (self-employed),3200,No estimated payments made,150,400,Return filed on time,Fear of penalties growing,Default if the payment is too high,Autopay from checking,Lower payment vs. longer plan,agreement,180,no
+2,Freelance designer,1800,Underestimated quarterly taxes,100,300,Return filed 2 weeks late,Embarrassed about the late filing,Late-payment penalty,Pay part up front,Up-front payment vs. lower monthly,agreement,120,no
+3,Retail employee with a side business,950,Withholding too low,50,160,Return filed on time,Worried about rent,Plan cancelled after a missed payment,Adjust W-4 withholding going forward,Smaller payment vs. faster payoff,agreement,80,no
+4,Rideshare + delivery,5400,"Two 1099 incomes, no withholding",200,600,Extension filed,Overwhelmed by the paperwork,Wage levy if ignored,Hardship documentation,Documented hardship vs. standard plan,walk_away,,no
+5,Online seller,2600,Sales grew faster than expected,220,250,Return filed on time,Wants it settled quickly,Cash flow in the slow season,Higher payments in busy months,Seasonal schedule vs. fixed,agreement,210,no

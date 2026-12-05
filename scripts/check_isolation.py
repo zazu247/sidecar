@@ -1,0 +1,178 @@
+"""
+Static isolation check for docker-compose.sidecar.yml (CLAUDE.md §3, Phase 5).
+
+Renders the compose file with `docker compose config --format json` (dummy
+values for required env vars, so no .env is needed) and asserts:
+
+  1. every network a pod joins is internal (no egress from any pod);
+  2. two pods share exactly one network, and only if they are ring-adjacent
+     (that network is their ring link); no network is shared by all pods;
+  3. each Postgres is reachable only from its own pod;
+  4. each pod mounts only its own ring keys and its own prompt/skills/memory;
+  5. no service mounts the Docker socket, and there is no dispatcher /
+     remote_egress / attack-worker service;
+  6. published ports are bound to localhost and only on cairn-server.
+
+Usage:  python scripts/check_isolation.py [path/to/compose.yml]
+        python scripts/check_isolation.py --runtime   # also probe a running stack
+
+--runtime runs `docker exec <pod> python -c socket.connect(...)` for every pod
+against every other pod and database, and expects success only where allowed.
+Exit status 0 = all checks pass.
+"""
+
+import itertools
+import json
+import os
+import subprocess
+import sys
+
+PODS = ("node_a", "node_b", "node_c")
+DBS = {"node_a": "postgres_a", "node_b": "postgres_b", "node_c": "postgres_c"}
+RING = {("node_a", "node_b"): "ring_a_to_b",
+        ("node_b", "node_c"): "ring_b_to_c",
+        ("node_a", "node_c"): "ring_c_to_a"}
+KEYS = {"node_a": {"ring_a_to_b", "ring_c_to_a"},
+        "node_b": {"ring_b_to_c", "ring_a_to_b"},
+        "node_c": {"ring_c_to_a", "ring_b_to_c"}}
+FORBIDDEN_WORDS = ("dispatcher", "remote_egress", "artex", "strix", "hexstrike", "pentagi")
+
+_DUMMY_ENV = {"POSTGRES_PASSWORD_A": "x", "POSTGRES_PASSWORD_B": "x", "POSTGRES_PASSWORD_C": "x"}
+
+
+def render(path: str) -> dict:
+    env = dict(os.environ)
+    for k, v in _DUMMY_ENV.items():
+        env.setdefault(k, v)
+    out = subprocess.run(
+        ["docker", "compose", "-f", path, "--profile", "fetch", "config", "--format", "json"],
+        capture_output=True, text=True, env=env, check=True)
+    return json.loads(out.stdout)
+
+
+def nets_of(svc: dict) -> set:
+    n = svc.get("networks") or {}
+    return set(n if isinstance(n, (list, dict)) else [])
+
+
+def check(cfg: dict) -> list:
+    errs = []
+    services = cfg["services"]
+    networks = cfg.get("networks", {})
+
+    for name in services:
+        if any(w in name.lower() for w in FORBIDDEN_WORDS):
+            errs.append(f"forbidden service present: {name}")
+    for name in networks:
+        if any(w in name.lower() for w in FORBIDDEN_WORDS):
+            errs.append(f"forbidden network present: {name}")
+
+    pod_nets = {p: nets_of(services[p]) for p in PODS}
+
+    # 1. pods: internal networks only
+    for p, ns in pod_nets.items():
+        for n in ns:
+            if not networks.get(n, {}).get("internal", False):
+                errs.append(f"{p} joins non-internal network {n} (egress)")
+
+    # 2. pairwise sharing == exactly the ring link
+    for a, b in itertools.combinations(PODS, 2):
+        shared = pod_nets[a] & pod_nets[b]
+        want = {RING[(a, b)]}
+        if shared != want:
+            errs.append(f"{a} & {b} share {sorted(shared)}; expected only {sorted(want)}")
+    common = set.intersection(*pod_nets.values())
+    if common:
+        errs.append(f"networks shared by all pods: {sorted(common)}")
+
+    # ring links are 2-member
+    for (a, b), n in RING.items():
+        members = {s for s, svc in services.items() if n in nets_of(svc)}
+        if members != {a, b}:
+            errs.append(f"{n} members {sorted(members)}; expected {[a, b]}")
+
+    # 3. databases
+    for p, db in DBS.items():
+        reach = {s for s, svc in services.items()
+                 if s != db and nets_of(svc) & nets_of(services[db])}
+        if reach != {p}:
+            errs.append(f"{db} reachable from {sorted(reach)}; expected only {p}")
+
+    # 4. secrets + per-pod mounts
+    for p in PODS:
+        sec = {s["source"] if isinstance(s, dict) else s for s in services[p].get("secrets", [])}
+        if sec != KEYS[p]:
+            errs.append(f"{p} secrets {sorted(sec)}; expected {sorted(KEYS[p])}")
+        for v in services[p].get("volumes", []):
+            src = str(v.get("source", "")).replace("\\", "/")
+            others = [o for o in PODS if o != p]
+            if src.rstrip("/").endswith("/secrets"):
+                errs.append(f"{p} mounts the whole secrets dir: {src}")
+            if src.rstrip("/").endswith("/prompts"):
+                errs.append(f"{p} mounts every pod's prompts: {src}")
+            for o in others:
+                if f"/{o}" in src or src.endswith(f"{o}.md"):
+                    errs.append(f"{p} mounts another pod's files: {src}")
+
+    # 5. docker socket
+    for s, svc in services.items():
+        for v in svc.get("volumes", []):
+            if "docker.sock" in str(v.get("source", "")):
+                errs.append(f"{s} mounts the Docker socket")
+
+    # 6. published ports
+    for s, svc in services.items():
+        for port in svc.get("ports", []):
+            if s != "cairn-server":
+                errs.append(f"{s} publishes a port: {port}")
+            elif port.get("host_ip") not in ("127.0.0.1", "::1"):
+                errs.append(f"cairn-server port not bound to localhost: {port}")
+    return errs
+
+
+def runtime_probe() -> list:
+    """Connect from each pod to every other pod/db; only allowed pairs may succeed."""
+    errs = []
+    targets = [(t, 9100) for t in PODS] + [(d, 5432) for d in DBS.values()]
+    for p in PODS:
+        for host, port in targets:
+            if host == p:
+                continue
+            allowed = (host == DBS[p]) or any(set(k) == {p, host} for k in RING)
+            code = ("import socket,sys\n"
+                    "s=socket.socket();s.settimeout(2)\n"
+                    f"sys.exit(0 if s.connect_ex(('{host}',{port}))==0 else 1)")
+            r = subprocess.run(["docker", "exec", p, "python", "-c", code],
+                               capture_output=True, text=True)
+            ok = r.returncode == 0
+            if ok and not allowed:
+                errs.append(f"RUNTIME: {p} can reach {host}:{port}")
+    # egress
+    for p in PODS:
+        code = ("import socket,sys\ns=socket.socket();s.settimeout(3)\n"
+                "sys.exit(0 if s.connect_ex(('1.1.1.1',443))==0 else 1)")
+        r = subprocess.run(["docker", "exec", p, "python", "-c", code],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            errs.append(f"RUNTIME: {p} has internet egress")
+    return errs
+
+
+def main(argv) -> int:
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    args = [a for a in argv if not a.startswith("--")]
+    path = args[0] if args else os.path.join(here, "docker-compose.sidecar.yml")
+    errs = check(render(path))
+    if "--runtime" in argv:
+        errs += runtime_probe()
+    for e in errs:
+        print("FAIL:", e)
+    if errs:
+        return 1
+    print("ISOLATION OK: internal-only pod networks, ring-only pod adjacency, "
+          "own-DB-only, per-pod keys/mounts, no docker.sock, localhost-only port.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

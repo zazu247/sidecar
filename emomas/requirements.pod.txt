@@ -1,0 +1,10 @@
+# Extra deps for the sidecar pod image (on top of requirements.txt).
+# CPU dual-encoders:
+sentence-transformers>=2.7.0      # Qwen3-Embedding-0.6B (semantic encoder)
+# j-hartmann/emotion-english-distilroberta-base is pulled via transformers
+# (already in requirements.txt) + the pipeline API.
+
+# Local vLLM + ring + storage:
+openai>=1.30.0                    # OpenAI-compatible client -> coherence_vllm
+protobuf>=7.35.1                  # ring_pb2.py gencode is 7.35.1; runtime must be >= gencode (needs Python >= 3.10)
+psycopg[binary]>=3.1.0            # per-pod Postgres

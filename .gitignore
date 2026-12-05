@@ -1,0 +1,10 @@
+.env
+secrets/
+mem_banks/*/
+emomas/.env
+.venv/
+__pycache__/
+*.pyc
+emomas/results/
+*.log
+*.gguf

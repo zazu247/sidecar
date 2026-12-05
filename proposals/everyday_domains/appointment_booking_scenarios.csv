@@ -1,0 +1,6 @@
+Case_ID,Service,Provider_Type,Reason_For_Visit,Requester_Target_Days_Until_Appointment,Scheduler_First_Offer_Days,Flexibility,Emotional_Trigger,Objective_Risk,Compromise_Lever,Decision_Dilemma,Outcome,Agreed_Value,Manipulation_Flag
+1,Dental cleaning + checkup,Dental clinic,Tooth sensitivity,7,28,Any weekday morning,Worry the pain gets worse,Waiting turns a filling into a root canal,Join the cancellation list,Earlier slot vs. preferred hygienist,agreement,9,no
+2,Car service (brakes),Auto repair shop,Grinding noise when braking,2,6,Can drop the car off overnight,Safety fear,Brake failure on the commute,Overnight drop-off,Sooner slot vs. loaner car,agreement,1,no
+3,Passport photo + renewal help,Print and ship store,Trip in 5 weeks,3,10,Lunch breaks only,Stress about missing the trip,Renewal not back in time,Accept a different branch,Nearby branch vs. sooner date,agreement,4,no
+4,Haircut,Barbershop,Job interview on Thursday,2,5,Evenings,Wants to look prepared,Rushed cut with a new barber,Take any available barber,Usual barber vs. date,walk_away,,no
+5,Annual physical,Primary care office,Needs a form signed for work,14,45,Telehealth is fine for part of it,Frustration with long waits,Form deadline is missed,"Telehealth for the form, in person later",Split visit vs. one visit,agreement,12,no

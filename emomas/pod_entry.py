@@ -1,0 +1,168 @@
+"""
+Phase-2 pod entrypoint (seam check + heartbeat).
+
+This is NOT the ring daemon — that lands in Phase 3. Its job is to prove the
+Phase-2 seams wire together inside the container:
+  - the character prompt mounts and loads,
+  - the local vLLM client constructs and the endpoint is reachable,
+  - the dual CPU encoders are importable.
+Then it idles with a heartbeat so the container stays inspectable.
+
+Run locally (no container) just to smoke-test imports:
+    python -I pod_entry.py --check-only
+
+Dataset (CLAUDE.md §6): when PG_DSN is set, the pod opens its OWN Postgres,
+applies the emomas_master_dataset schema, and with --seed (or SEED_DATASET=1)
+seeds the 4 benchmarks if its table is empty. `reward_sink()` is the callable to
+register as this node's entry in the verifier's dispatch map: it harvests only
+from this node's dataset and only once per objective.
+"""
+
+import os
+import sys
+import time
+import json
+import urllib.request
+
+# Isolated mode (-I) drops the script's own directory from sys.path; re-add it
+# so the in-tree `llm` package imports whether launched as `python -I pod_entry.py`
+# or `python -m`.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def _banner(node_id: str) -> None:
+    print(f"=== EmoMAS pod [{node_id}] — Phase-2 seam check ===", flush=True)
+
+
+def load_character_prompt() -> str:
+    path = os.environ.get("CHARACTER_PROMPT", "")
+    if path and os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+        print(f"[prompt] loaded {len(text)} chars from {path}", flush=True)
+        return text
+    print(f"[prompt] WARNING: CHARACTER_PROMPT not found: {path!r}", flush=True)
+    return ""
+
+
+def check_vllm() -> bool:
+    endpoint = os.environ.get("VLLM_ENDPOINT", "http://coherence_vllm:8000/v1")
+    # Construct the client (lazy OpenAI import); non-fatal if openai missing.
+    try:
+        from llm.vllm_client import VLLMCoherenceClient, EMOTIONS, PHASES
+        VLLMCoherenceClient()  # construct only
+        print(f"[vllm] client constructed for {endpoint} "
+              f"(7 emotions x {len(PHASES)} phases = {len(EMOTIONS)*len(PHASES)} cells)",
+              flush=True)
+    except Exception as e:
+        print(f"[vllm] client construct failed (ok in check-only): {e}", flush=True)
+    # Best-effort reachability ping to the OpenAI /models route.
+    url = endpoint.rstrip("/") + "/models"
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r:
+            ok = r.status == 200
+            print(f"[vllm] {url} -> {r.status}", flush=True)
+            return ok
+    except Exception as e:
+        print(f"[vllm] {url} unreachable (expected until coherence_vllm is up): {e}",
+              flush=True)
+        return False
+
+
+def check_encoders() -> None:
+    try:
+        import transformers  # noqa: F401
+        print("[encoders] transformers importable (affect encoder available)", flush=True)
+    except Exception as e:
+        print(f"[encoders] transformers missing: {e}", flush=True)
+    try:
+        import sentence_transformers  # noqa: F401
+        print("[encoders] sentence-transformers importable (semantic encoder available)",
+              flush=True)
+    except Exception as e:
+        print(f"[encoders] sentence-transformers missing: {e}", flush=True)
+
+
+def open_dataset(node_id: str, seed: bool = False, dsn: str = None):
+    """This pod's own emomas_master_dataset (PG_DSN), schema applied; optionally
+    seeded from the 4 benchmark CSVs when empty. Returns a loader, or None when
+    no DSN is configured (check-only / local runs)."""
+    dsn = dsn or os.environ.get("PG_DSN", "")
+    if not dsn:
+        print(f"[dataset] PG_DSN not set; dataset disabled", flush=True)
+        return None
+    import psycopg
+    from dataset import apply_schema, UnifiedDatasetLoader, seed_all
+    conn = psycopg.connect(dsn)
+    apply_schema(conn, backend="postgres")
+    loader = UnifiedDatasetLoader(conn, paramstyle="format")
+    n = loader.count()
+    if seed and n == 0:
+        stats: dict = {}
+        counts = seed_all(loader, seed=int(os.environ.get("SEED_RNG", "0")), stats=stats)
+        print(f"[dataset] {node_id}: seeded {counts}", flush=True)
+    else:
+        print(f"[dataset] {node_id}: {n} rows"
+              f"{' (already seeded)' if seed and n else ''}", flush=True)
+    return loader
+
+
+def reward_sink(loader, node_id: str):
+    """Verifier dispatch target for this node (RewardAndScrapeCommand -> harvest)."""
+    from dataset import handle_reward_command
+
+    def _sink(cmd):
+        status = handle_reward_command(cmd, loader, node_id)
+        print(f"[dataset] {node_id}: reward command {status.get('objective_id')!r} -> "
+              f"{'harvested' if status.get('harvested') else status.get('reason')}", flush=True)
+        return status
+    return _sink
+
+
+def main() -> int:
+    node_id = os.environ.get("NODE_ID", "node_?")
+    check_only = "--check-only" in sys.argv
+    seed = "--seed" in sys.argv or os.environ.get("SEED_DATASET", "") == "1"
+    _banner(node_id)
+    load_character_prompt()
+    check_encoders()
+    check_vllm()
+    if not check_only:
+        try:
+            open_dataset(node_id, seed=seed)
+        except Exception as e:      # keep the pod inspectable instead of crash-looping
+            print(f"[dataset] {node_id}: unavailable: {e}", flush=True)
+    print(json.dumps({"node_id": node_id, "phase": 2, "status": "seam-check-complete"}),
+          flush=True)
+    if check_only:
+        return 0
+    run_ring(node_id)
+    return 0
+
+
+def run_ring(node_id: str) -> None:
+    """Start the Phase-3 vector-ring daemon; fall back to idle heartbeat if the
+    ring isn't configured (missing keys/peer) so the pod stays inspectable
+    instead of crash-looping under restart:unless-stopped."""
+    import asyncio
+    try:
+        from ring.config import RingConfig
+        from ring.daemon import RingDaemon
+        cfg = RingConfig.from_env()
+    except Exception as e:
+        print(f"[{node_id}] ring not configured ({e}); idling. Ctrl-C to stop.", flush=True)
+        while True:
+            time.sleep(30)
+            print(f"[{node_id}] heartbeat (ring idle)", flush=True)
+        return
+
+    async def _serve():
+        daemon = RingDaemon(cfg)
+        await daemon.start()
+        print(f"[{node_id}] ring daemon up; waiting for upstream vectors.", flush=True)
+        await asyncio.Event().wait()
+    asyncio.run(_serve())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

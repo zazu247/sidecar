@@ -1,0 +1,209 @@
+# EmoMAS Sidecar — Defensive / Non-Offensive Build
+
+## 0. Scope guardrail (read first — do not violate)
+This project builds a **privacy-preserving, on-device multi-agent negotiation
+reasoning system with observability**. It runs **no security tooling of any
+kind**: no exploitation, no remote attack workers, no objective-queue attack
+execution, no scanning.
+
+The following are **permanently out of scope** and live under
+`./_out_of_scope/` (parked, not wired):
+- `artex/` — autonomous AI pentesting executor
+- `strix/`, `hexstrike/` — remote exploit workers / offensive runners
+- `pentagi` — not cloned
+
+Do **not** reintroduce any of these, nor a remote-exploit dispatch bridge,
+mTLS attack-worker partitioning, an `objective_verifier` that triggers
+exploitation, or HexStrike/ARTEX "winning exploit path" harvesting. If a task
+seems to require them, stop and ask the user — do not improvise them back in.
+
+The `cairn-dispatcher` (which mounts `/var/run/docker.sock` to launch agent
+containers) stays **disabled**. Only `cairn-server` runs.
+
+---
+
+## 1. Plain-English overview
+Three identical **negotiation-reasoning pods** (`node_a`, `node_b`, `node_c`)
+each run the EmoMAS stack and differ only by **character prompt**, **skill
+set**, and their **own private scenario/objective queue**.
+
+- **Local brains, no remote hands.** Pods only plan, reason, and decide over
+  negotiation scenarios. Nothing executes against any external target.
+- **Vertical-open, horizontal-sealed.** A pod reads/controls everything inside
+  *its own* pod; the three pods are blind to each other's DBs, prompts, logs,
+  and datasets.
+- **Vector-only ring.** Pods connect one-way (`A→B→C→A`) passing compact math
+  vectors (`RingPacket`), never raw text, peer IDs, or objective IDs.
+- **One-way dashboard.** `cairn-server` observes all pods; pods only write to
+  it and never read peer state back (human `Hints` are the one pollable input).
+
+---
+
+## 2. Repository map (active)
+- `./emomas/` — **EmoMAS** (Python, ACL 2026). Bayesian orchestrator over three
+  specialist agents: game-theoretic, reinforcement-learning, psychological-
+  coherence. Online emotional-strategy learning, no pre-training.
+  - Entrypoint / driver: `emomas/experiments/run_all_datasets.py`
+  - Models: `emomas/models/{bayesian_multiagent,gametheory_agents,rl_agents,coherence_agents,llm_multiagent}.py`
+  - LLM + negotiators: `emomas/llm/{llm_wrapper,negotiator,negotiator_multiagent,prompt_templates}.py`
+  - Benchmarks (negotiation): `emomas/data/*_scenarios.csv` (debt, healthcare,
+    disaster response, education)
+  - Config: copy `emomas/.env.example` → `emomas/.env`
+  - Note: EmoMAS's design goal is **reducing** manipulation rate vs. single-agent
+    baselines. Keep that framing; do not invert it.
+- `./cairn/` — **Cairn** (Python FastAPI + UI). Use the **server only** for
+  write/read observability of pod telemetry.
+  - Server: `cairn/cairn/src/cairn/server/{app,db,models,services}.py`
+  - Compose: `cairn/docker-compose.yaml` — run the `cairn-server` service;
+    the `cairn-dispatcher` service stays disabled.
+
+- `./verifier/` — **ObjectiveVerifier** (Python). External meta-orchestrator:
+  three theme-matched negotiation objective queues, manipulation-discounted
+  reward scoring, unicast `RewardAndScrapeCommand` to the owning node. No remote
+  workers, no exploit artifacts (see §6b).
+
+### Scaffolded (empty, to be built)
+- `./proto/ring.proto` — vector-ring message (see §5). *(stubs compiled to
+  `emomas/ring/ring_pb2.py`.)*
+- `./prompts/` — three character prompts (`node_a.md`, `node_b.md`, `node_c.md`).
+- `./skills/{node_a,node_b,node_c}/` — per-node skill sets.
+- `./mem_banks/{node_a,node_b,node_c}/` — per-node LightMem persistent memory.
+
+---
+
+## 3. Hard isolation rules
+1. **Separate databases.** Three isolated Postgres containers
+   (`postgres_a/b/c`) on three `internal: true` Docker networks
+   (`pod_a_net`, `pod_b_net`, `pod_c_net`). No pod has a route or credentials
+   to another pod's DB.
+2. **Unidirectional ring.** Three 2-container `internal: true` networks
+   (`ring_a_to_b`, `ring_b_to_c`, `ring_c_to_a`), each authenticated with a
+   pairwise HMAC-SHA256 key. No raw text, peer IDs, or `objective_id` cross it.
+3. **Stateless shared inference.** One shared vLLM container (`coherence_vllm`)
+   reached over one `internal: true` link per pod (`inference_a/b/c`) — never a
+   bus that all pods share. Zero session memory between requests. Model weights
+   are pre-fetched into `hf_cache` (`--profile fetch`); vLLM runs offline.
+4. **Write-only Cairn.** Pods push telemetry to `cairn-server` tagged by
+   `node_id` over per-pod internal links (`cairn_a/b/c`); the dashboard port is
+   published from `cairn_ui`, which no pod joins. Only human `Hints` may be
+   polled back into the local context vector `u_t`. `cairn-dispatcher` disabled.
+   Check the whole topology with `python scripts/check_isolation.py`.
+5. **No egress to attack infrastructure.** There is no `remote_egress` network
+   and no attack-worker partitioning, because there are no attack workers.
+
+---
+
+## 4. Compute split
+- **CPU (per-node ×3):**
+  - **Affect encoder:** `j-hartmann/emotion-english-distilroberta-base`
+    (7 Ekman classes). Feed only short latest events/errors (≤512 tokens),
+    never full graphs.
+  - **Semantic encoder:** `Qwen3-Embedding-0.6B` (or `EmbeddingGemma 2` if RAM-
+    constrained) to encode scenario digests into `u_t` and compute the
+    operational gap `g_t = 1 − cos(z_in, z_obj)`.
+  - **EmoMAS core:** 7×7 game-theory lookup, 392-state tabular Q-learning
+    (`alpha=0.1, gamma=0.9`), Bayesian orchestrator, circular eligibility
+    buffer, `RingPacket` math.
+  - **Character memory:** per-node LightMem backed by `./mem_banks/node_*` with
+    time/turn-decay reranking (old memories fade, not deleted). Keep memory
+    storage separate from EmoMAS policy weights.
+- **GPU (1 shared stateless `coherence_vllm`):**
+  - Model: `Qwen/Qwen3-8B-AWQ` (non-thinking template) or `Qwen/Qwen2-7B-Instruct`,
+    `--max-model-len 8192`, `--gpu-memory-utilization 0.8`.
+  - **Live role (delta-gated):** called only when `||Δz|| ≥ ε`, phase `φ_t`
+    changes, or a new finding/pivot is logged. Returns grammar-constrained JSON
+    for the 7×4 emotional-coherence matrix.
+  - **Offline role:** scenario/skill distillation and winning-negotiation
+    dataset synthesis (negotiation only — no exploit seeding).
+  - Phase 4 (crisis/recovery): precision lock-in, temperature ×0.7; clamp final
+    modulated temperatures to 0.1–1.1.
+
+---
+
+## 5. Vector ring (`proto/ring.proto`)
+Split-slice concatenation inside `z_out_fp16` (e.g. 505 Qwen3-Embedding dims +
+7 j-hartmann Ekman floats = 512; or 1017 + 7 = 1024). Do **not** add the two
+encoders' hidden vectors element-wise. No raw text or IDs in any field.
+
+---
+
+## 6. Per-node evolving negotiation dataset
+Each pod owns one isolated dataset as an `emomas_master_dataset` table in its
+own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
+- Fixed columns: `global_id`, `dataset_id`, `source_origin`
+  (`skill_seed | artex_win` → rename to `scenario_win` | `win_counterfactual`),
+  `evolution_epoch`, `negotiator_role`, `opponent_role`, `target_value (T_i)`,
+  `opponent_demand` (~8% "N/A" sentinels), `metric_unit`, `utility_direction`
+  (`lower_is_better` | `higher_is_better`), `constant_anchor`,
+  `state_calibration`, `risk_and_constraints`, `psychological_fields`
+  (`objective_risk`, `emotional_trigger`, `compromise_lever`,
+  `decision_dilemma`), `tension_archetype`, `domain_payload`.
+  - These are **negotiation** constructs (debt/healthcare/disaster/education
+    scenarios), consistent with EmoMAS. They are not applied to people as
+    targets or to security engagements.
+- **Utility formula (verify in Python):**
+  `O_i = (T_i − A_i) / T_i` when `lower_is_better`;
+  `O_i = (A_i − T_i) / T_i` when `higher_is_better`.
+- **Seeding:** Stage-0 skill-to-scenario distillation from EmoMAS benchmarks.
+  No HexStrike/ARTEX backward seeding.
+- **Win-triggered evolution:** on a verified negotiation outcome, backward SQL
+  traversal in `postgres_i` from the winning scenario node to extract the
+  direct ancestor lineage; synthesize 1–2 `scenario_win` + 3–5
+  `win_counterfactual` rows; dedupe via CPU embeddings (drop if cosine > 0.88);
+  append. Epoch-weighted stratified sampling so synthetic rows never drown out
+  empirical wins.
+
+---
+
+## 6b. Reward-gated learning — `./verifier/` (negotiation only)
+An external `ObjectiveVerifier` runs outside the three pods and holds three
+**theme-matched negotiation objective queues** (`node_a`/`b`/`c`) over the
+EmoMAS benchmarks (debt / healthcare / disaster / education).
+- A node pulls and completes **only its own** objectives; a cross-node pull or
+  completion is rejected (`CrossNodeError`).
+- On completion the verifier scores the outcome with the §6 utility formula and
+  the **manipulation discount** `R_obj = clip(O_i,-1,1) · (1 − manipulation_rate)`
+  — more manipulation yields less reward — and a walk-away earns zero.
+- It then emits a `RewardAndScrapeCommand` **unicast to the owning node only**;
+  the other two nodes are never signalled and never paused. "Scrape" = that
+  node harvesting the winning path from its **own** dataset (§6), never anything
+  external.
+- **Forbidden:** verifying exploit artifacts, dispatching to remote workers, or
+  any queue of attack objectives. This component is negotiation-scoring only.
+
+---
+
+## 7. Build & verification order (one phase at a time)
+Do not advance until the current phase passes its check.
+- **Phase 1 — Workspace & protobuf:** create `proto/ring.proto`, compile
+  Python/Go stubs, scaffold `docker-compose.sidecar.yml` with the isolated
+  networks (`pod_*_net`, `ring_*`, `inference_*`, `cairn_*`) and standalone
+  `cairn-server`. *Check:* compose config validates; no `remote_egress`, no
+  dispatcher, no attack-worker services present.
+- **Phase 2 — Core seams:** add the `coherence_vllm` client (grammar-constrained
+  7×4 JSON + temperature clamp) and the dual CPU encoders (j-hartmann +
+  Qwen3-Embedding-0.6B) + LightMem decay wrapper to `emomas/`. *Check:*
+  encoders load and return expected dims; vLLM client returns valid JSON.
+- **Phase 3 — Ring daemon:** implement the async `RingPacket` daemon (HMAC per
+  link, delta-gating). *Check:* a vector round-trips A→B→C→A; HMAC rejects a
+  tampered packet; no text/ID fields populated.
+- **Phase 3b — Verifier:** the `ObjectiveVerifier` (3 negotiation queues,
+  manipulation-discounted reward, unicast `RewardAndScrapeCommand`). *Check:*
+  utility signs, manipulation discount, per-node queue isolation, and
+  unicast-to-owner-only all pass (`python verifier/selftest.py`). **Done.**
+- **Phase 4 — Dataset & harvester:** `emomas/dataset/` — portable
+  `emomas_master_dataset` schema (JSONB in Postgres, TEXT in the SQLite test),
+  `UnifiedDatasetLoader`, CSV `seed_dataset`/`seed_all`, and the
+  `harvest_winning_path` backward-traversal harvester (triggered by the
+  verifier's `harvest` flag; the primary `scenario_win` is always kept, extras
+  and counterfactuals are dedup-gated at cosine > 0.88). *Check:* utility signs,
+  seeding from the 4 real CSVs, backward lineage, dedup, and epoch-weighted
+  stratified sampling all pass (`python dataset/selftest.py`). **Done.**
+- **Phase 5 — Verification:** prove zero cross-node DB/network reachability;
+  unit-test utility-sign alignment and 392-state Q-table coverage; run a
+  1-scenario EmoMAS smoke test
+  (`python experiments/run_all_datasets.py --model_type bayesian
+  --dataset_type debt --scenarios 1 --iterations 1 --max_dialog_len 4`).
+  *Check:* `python scripts/phase5_verify.py` (runtime isolation proof with
+  stand-in containers on the real networks, utility-sign alignment, 392-state
+  coverage; the LLM smoke test runs only with `--llm`).
