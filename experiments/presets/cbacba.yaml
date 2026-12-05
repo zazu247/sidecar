@@ -11,6 +11,6 @@ slots:
   b: van_hohenheim
   c: grace
 match:
-  pairs: "c-b,b-a,a-c,c-b,b-a,a-c"
-  rounds: 1
+  pairs: "c-b,b-a,a-c"
+  rounds: 2                # two laps of the loop
   swap: false
