@@ -3,9 +3,13 @@
 # C vs B, B vs A, A vs C again (6 matches). No role swap and nothing ever
 # flows back the other way. One run, one match-script call, so learning
 # carries across all 6 matches. The first slot of each pair is the creditor
-# (the side that opens).
+# (the side that opens). The loop starts and ends with C, so grace sits in C.
 run:
   name: cbacba
+slots:
+  a: fool_of_the_endless
+  b: van_hohenheim
+  c: grace
 match:
   pairs: "c-b,b-a,a-c,c-b,b-a,a-c"
   rounds: 1
