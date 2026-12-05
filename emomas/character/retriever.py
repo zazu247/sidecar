@@ -5,11 +5,11 @@ Sources, and only these:
   - the character's own notes:  <skills_dir>/*.md, chunked by heading/paragraph
   - the character's own wins:   <mem_bank>/wins.jsonl, and scenario_win rows of
                                 its own dataset when a loader is passed (pods)
-Stored in the character's own mem_bank:
+Stored in the character's own mem_bank (mem_banks/<slot>/<character_id>/):
   rag/vectors.npy   unit-length float32 matrix
   rag/chunks.json   the chunk texts and titles
-  rag/manifest.json node_id, embedder id, dim, sources hash
-Loading an index whose node_id is not this character's raises OwnershipError;
+  rag/manifest.json owner (slot, character_id, version), embedder id, dim, sources hash
+Loading an index whose owner is not this slot+character+version raises OwnershipError;
 an index built with another embedder or from changed sources is rebuilt.
 """
 
@@ -139,7 +139,7 @@ class Retriever:
         with open(os.path.join(d, "chunks.json"), "w", encoding="utf-8") as fh:
             json.dump([n.__dict__ for n in notes], fh, ensure_ascii=False)
         with open(os.path.join(d, "manifest.json"), "w", encoding="utf-8") as fh:
-            json.dump({"node_id": ch.node_id, "embedder": embedder.id, "dim": int(vecs.shape[1]),
+            json.dump({"owner": ch.owner(), "embedder": embedder.id, "dim": int(vecs.shape[1]),
                        "n_chunks": len(notes), "sources_sha256": _hash(notes),
                        "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}, fh, indent=1)
         return cls(ch, embedder, notes, vecs)
@@ -152,9 +152,7 @@ class Retriever:
             return cls.build(ch, embedder, loader)
         with open(mpath, "r", encoding="utf-8") as fh:
             man = json.load(fh)
-        if man.get("node_id") != ch.node_id:
-            raise OwnershipError(f"RAG index in {d} belongs to {man.get('node_id')!r}, "
-                                 f"not {ch.node_id!r}; refusing to load it")
+        ch.check_owner(man.get("owner"), f"RAG index in {d}")
         stale = (man.get("embedder") != embedder.id
                  or man.get("sources_sha256") != _hash(load_sources(ch, loader)))
         if stale:

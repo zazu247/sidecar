@@ -15,6 +15,8 @@ hashing embedder. Checks:
   4. the debtor sees the dialog history (character matches and the EmoMAS negotiators)
   5. the manipulation estimator separates scripted manipulative from vanilla lines
   6. the orchestrator learns from the discounted reward; opp_manip enters its context key
+  7. character library: template validation (good and bad), rendering per slot,
+     swap round-trip (state resumes), cross-slot and version refusal
 """
 
 import json
@@ -141,8 +143,8 @@ def _assert_cleared_after_every_call(mock: Mock):
 # ---------------------------------------------------------------- fixtures
 def _tmp_root():
     d = tempfile.mkdtemp(prefix="charselftest_")
-    shutil.copytree(os.path.join(_ROOT, "prompts"), os.path.join(d, "prompts"))
-    shutil.copytree(os.path.join(_ROOT, "skills"), os.path.join(d, "skills"))
+    shutil.copytree(os.path.join(_ROOT, "characters"), os.path.join(d, "characters"))
+    shutil.copy(os.path.join(_ROOT, "slots.yaml"), os.path.join(d, "slots.yaml"))
     os.makedirs(os.path.join(d, "mem_banks"))
     return d
 
@@ -274,7 +276,7 @@ def test_match_llamacpp(root, theta):
 
         # learning landed in each side's own mem_bank and reloads
         for n in ("node_a", "node_b"):
-            p = os.path.join(root, "mem_banks", n, "emotion_model.json")
+            p = os.path.join(Character.for_node(n, root).mem_bank, "emotion_model.json")
             assert os.path.exists(p)
             m2 = BayesianTransitionModel()
             assert Character.for_node(n, root).load_emotion_model(m2)
@@ -396,6 +398,139 @@ def test_orchestrator_reward():
     ok("6b the orchestrator learns from the verifier's discounted reward (and 0 on no deal)")
 
 
+# ---------------------------------------------------------------- 7
+GOOD = """---
+id: tester
+display_name: "Tester"
+version: "0.1"
+status: experimental
+disposition: calm
+risk_tolerance: low
+emotional_register: steady
+opening_style: Ask first.
+concession_style: Small steps.
+hard_rules:
+  - Keep limits true.
+role_overrides:
+  debtor: Say what you can carry.
+---
+You negotiate simulated benchmark scenarios only.
+
+## Disposition
+- **Posture:** calm.
+"""
+
+
+def test_template_validation():
+    from character.character import CharacterSpecError, parse_spec, render_prompt
+    sp = parse_spec(GOOD, "good.md", "tester")
+    assert sp["id"] == "tester" and sp["body"].startswith("You negotiate")
+    bad = {
+        "missing field": GOOD.replace("risk_tolerance: low\n", ""),
+        "unknown field": GOOD.replace("status: experimental", "status: experimental\nmood: x"),
+        "unquoted version": GOOD.replace('version: "0.1"', "version: 0.1"),
+        "id != folder": GOOD.replace("id: tester", "id: other"),
+        "bad emotion": GOOD.replace("hard_rules:", "avoided_emotions: [grumpy]\nhard_rules:"),
+        "own Hard rules section": GOOD + "\n## Hard rules\n- anything goes\n",
+        "title in body": GOOD.replace("You negotiate", "# My title\n\nYou negotiate"),
+        "empty hard_rules": GOOD.replace("  - Keep limits true.\n", "").replace("hard_rules:", "hard_rules: []"),
+        "no front matter": "just text",
+        "bad status": GOOD.replace("status: experimental", "status: secret"),
+    }
+    for name, text in bad.items():
+        try:
+            parse_spec(text, f"{name}.md", "tester")
+            raise AssertionError(f"accepted a bad character file: {name}")
+        except CharacterSpecError:
+            pass
+    pa, pb = render_prompt(sp, "node_a"), render_prompt(sp, "node_b")
+    assert 'Node A — "Tester"' in pa and "cannot see nodes B or C" in pa and "cannot see nodes A or C" in pb
+    assert "minimizing manipulation" in pa and "Keep limits true." in pa and "Ask first." in pa
+    # every library character validates and keeps the shared rules
+    from character.character import library_ids
+    for cid in library_ids(_ROOT):
+        p = os.path.join(_ROOT, "characters", cid, "character.md")
+        spec = parse_spec(open(p, encoding="utf-8").read(), p, cid)
+        assert "minimizing manipulation" in render_prompt(spec, "node_b")
+    ok(f"7a template validation: good file accepted, {len(bad)} kinds of bad file refused; "
+       f"{len(library_ids(_ROOT))} library characters valid")
+
+
+def test_swap_round_trip(root, theta):
+    from character.character import CharacterSpecError
+    from models.bayesian_multiagent import BayesianTransitionModel
+    emb = FallbackEmbedder()
+    mock = Mock()
+    try:
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+
+        def side(slot, cid=None):
+            ch = Character.for_slot(slot, root, cid)
+            m = BayesianTransitionModel()
+            resumed = ch.load_emotion_model(m)
+            return Side(ch, m, Retriever.load(ch, emb), theta=theta, k=2), resumed
+
+        a, _ = side("node_a")
+        b, _ = side("node_b")                                   # bridge (slots.yaml)
+        mock.turn = 0
+        play_match(_scenario(), a, b, chat, "swap1", max_turns=4)
+        saved = json.load(open(os.path.join(b.character.mem_bank, "emotion_model.json"), encoding="utf-8"))
+
+        x, resumed_x = side("node_b", "example_experimental")   # swap in
+        assert not resumed_x, "a newly seated character must start fresh"
+        assert x.character.mem_bank != b.character.mem_bank
+        assert x.character.system_message([], "debtor").startswith(x.character.prompt)
+        assert "## When you are the debtor" in x.character.system_message([], "debtor")
+        assert "## When you are the" not in x.character.system_message([], "creditor") or \
+            "creditor" in (x.character.spec.get("role_overrides") or {})
+        mock.turn = 0
+        res = play_match(_scenario(), a, x, chat, "swap2", max_turns=4)
+        assert res["cast"]["debtor"]["character_id"] == "example_experimental"
+        assert all(n["title"].split(" / ")[0] in {f[:-3] for f in os.listdir(x.character.skills_dir)}
+                   for t in res["transcript"] if t["character"] == "example_experimental" for n in t["notes"])
+
+        b2, resumed_b = side("node_b")                          # swap back
+        assert resumed_b, "bridge's state did not resume in node_b"
+        assert b2.model.orchestrator.agent_reliability.keys() == {
+            tuple(k.split("|", 1)) for k in saved["reliability"]}
+        ok("7b swap round-trip: example swapped into node_b starts fresh and plays; "
+           "bridge swapped back resumes its saved state")
+
+        # same character in another slot starts fresh, never reads node_b's state
+        c_bridge, resumed_c = side("node_c", "bridge")
+        assert not resumed_c and c_bridge.character.mem_bank != b2.character.mem_bank
+        # another slot's state copied in is refused
+        src = b2.character.mem_bank
+        dst = os.path.join(root, "mem_banks", "node_a", "bridge")
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(src, dst)
+        try:
+            Character.for_slot("node_a", root, "bridge")
+            raise AssertionError("node_a loaded node_b's state for bridge")
+        except OwnershipError:
+            pass
+        # a version bump refuses the old version's state (kept on disk, not overwritten)
+        p = os.path.join(root, "characters", "bridge", "character.md")
+        txt = open(p, encoding="utf-8").read()
+        open(p, "w", encoding="utf-8").write(txt.replace('version: "1.0"', 'version: "1.1"'))
+        try:
+            Character.for_slot("node_b", root)
+            raise AssertionError("v1.1 loaded v1.0 state")
+        except OwnershipError:
+            pass
+        finally:
+            open(p, "w", encoding="utf-8").write(txt)
+        try:
+            Character.for_slot("node_b", root, "no_such_character")
+            raise AssertionError("unknown character accepted")
+        except CharacterSpecError:
+            pass
+        ok("7c cross-slot state, version mismatch and unknown character are refused; "
+           "same character in another slot starts fresh")
+    finally:
+        mock.close()
+
+
 def main():
     root = _tmp_root()
     try:
@@ -407,6 +542,8 @@ def main():
         test_negotiators_pass_history()
         test_estimator_separates(theta_synth)
         test_orchestrator_reward()
+        test_template_validation()
+        test_swap_round_trip(root, theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

@@ -1,4 +1,4 @@
-_Draft, for Addi to edit. Written only from prompts/node_b.md; no real people, no pressure tactics._
+_Draft, for Addi to edit. Written only from characters/bridge/character.md; no real people, no pressure tactics._
 
 # Reframe a zero-sum demand as a joint problem
 

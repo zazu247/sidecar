@@ -36,6 +36,20 @@ def _banner(node_id: str) -> None:
 
 
 def load_character_prompt() -> str:
+    """The character seated in this slot (characters/<id>, mounted at CHARACTER_DIR),
+    validated and rendered for this slot. Falls back to a plain CHARACTER_PROMPT file."""
+    if os.environ.get("CHARACTER_DIR"):
+        try:
+            from character.character import Character
+            ch = Character.from_env()
+            text = ch.prompt
+            print(f"[prompt] {ch.character_id} v{ch.version} ({ch.spec['status']}) in "
+                  f"{ch.node_id}: {len(text)} chars; state {ch.mem_bank}", flush=True)
+            return text
+        except Exception as e:
+            print(f"[prompt] ERROR: character in {os.environ['CHARACTER_DIR']!r} not loadable: {e}",
+                  flush=True)
+            return ""
     path = os.environ.get("CHARACTER_PROMPT", "")
     if path and os.path.exists(path):
         with open(path, "r", encoding="utf-8") as fh:

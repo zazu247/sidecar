@@ -8,3 +8,6 @@ __pycache__/
 emomas/results/
 *.log
 *.gguf
+
+# generated from slots.yaml by scripts/apply_slots.py
+docker-compose.slots.yml

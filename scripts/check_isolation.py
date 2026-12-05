@@ -15,6 +15,10 @@ values for required env vars, so no .env is needed) and asserts:
   7. the verifier joins only the three 2-member internal reward_*_net networks
      and mounts only the reward keys; each pod's ring listener binds its in-link
      (RING_UPSTREAM_HOST) and its reward listener its reward net;
+  9. each pod mounts exactly its seated character (slots.yaml) read-only at
+     /character and only mem_banks/<own slot>/<that character> at /mem_bank;
+     no other character folder or slot's state (docker-compose.slots.yml, the
+     apply_slots.py override, is included when present);
   8. the shared stateless inference services (coherence_vllm, and the optional
      coherence_embed for character RAG) join exactly inference_a/b/c, each of
      those links holds one pod plus those services, and they mount no pod files.
@@ -55,14 +59,27 @@ FORBIDDEN_WORDS = ("dispatcher", "remote_egress", "artex", "strix", "hexstrike",
 _DUMMY_ENV = {"POSTGRES_PASSWORD_A": "x", "POSTGRES_PASSWORD_B": "x", "POSTGRES_PASSWORD_C": "x"}
 
 
+def override_path(path: str) -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(path)), "docker-compose.slots.yml")
+
+
 def render(path: str) -> dict:
     env = dict(os.environ)
     for k, v in _DUMMY_ENV.items():
         env.setdefault(k, v)
+    files = ["-f", path]
+    if os.path.exists(override_path(path)):
+        files += ["-f", override_path(path)]
     out = subprocess.run(
-        ["docker", "compose", "-f", path, "--profile", "fetch", "--profile", "embed", "config", "--format", "json"],
+        ["docker", "compose", *files, "--profile", "fetch", "--profile", "embed", "config", "--format", "json"],
         capture_output=True, text=True, env=env, check=True)
     return json.loads(out.stdout)
+
+
+def read_cast(root: str) -> dict:
+    import yaml
+    with open(os.path.join(root, "slots.yaml"), "r", encoding="utf-8") as fh:
+        return yaml.safe_load(fh) or {}
 
 
 def nets_of(svc: dict) -> set:
@@ -70,8 +87,10 @@ def nets_of(svc: dict) -> set:
     return set(n if isinstance(n, (list, dict)) else [])
 
 
-def check(cfg: dict) -> list:
+def check(cfg: dict, cast: dict = None) -> list:
     errs = []
+    if cast is None:
+        cast = read_cast(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     services = cfg["services"]
     networks = cfg.get("networks", {})
 
@@ -178,6 +197,29 @@ def check(cfg: dict) -> list:
         if "coherence_embed" in infer and not str(env.get("EMBED_ENDPOINT", "")).startswith(
                 "http://coherence_embed:"):
             errs.append(f"{p} EMBED_ENDPOINT={env.get('EMBED_ENDPOINT')!r}; expected coherence_embed")
+
+    # 9. character seat: own character folder (ro) + own slot's state for it, nothing else
+    for p in PODS:
+        cid = cast.get(p)
+        vols = services[p].get("volumes", [])
+        src = lambda v: str(v.get("source", "")).replace("\\", "/").rstrip("/")
+        char = [v for v in vols if v.get("target") == "/character"]
+        mem = [v for v in vols if v.get("target") == "/mem_bank"]
+        if len(char) != 1 or not src(char[0]).endswith(f"/characters/{cid}") or not char[0].get("read_only"):
+            errs.append(f"{p} /character mount {[src(v) for v in char]} (ro={[v.get('read_only') for v in char]}); "
+                        f"expected characters/{cid} read-only per slots.yaml "
+                        f"(run scripts/apply_slots.py)")
+        if len(mem) != 1 or not src(mem[0]).endswith(f"/mem_banks/{p}/{cid}"):
+            errs.append(f"{p} /mem_bank mount {[src(v) for v in mem]}; expected mem_banks/{p}/{cid} "
+                        f"(run scripts/apply_slots.py)")
+        for v in vols:
+            if v in char or v in mem:
+                continue
+            if "/characters" in src(v) or "/mem_banks" in src(v):
+                errs.append(f"{p} mounts extra character/state path {src(v)}")
+        env = services[p].get("environment") or {}
+        if env.get("CHARACTER_ID") != cid:
+            errs.append(f"{p} CHARACTER_ID={env.get('CHARACTER_ID')!r}; slots.yaml says {cid!r}")
 
     # 5. docker socket
     for s, svc in services.items():

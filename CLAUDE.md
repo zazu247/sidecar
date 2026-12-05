@@ -66,9 +66,12 @@ set**, and their **own private scenario/objective queue**.
 ### Scaffolded (empty, to be built)
 - `./proto/ring.proto` — vector-ring message (see §5). *(stubs compiled to
   `emomas/ring/ring_pb2.py`.)*
-- `./prompts/` — three character prompts (`node_a.md`, `node_b.md`, `node_c.md`).
-- `./skills/{node_a,node_b,node_c}/` — per-node skill sets.
-- `./mem_banks/{node_a,node_b,node_c}/` — per-node LightMem persistent memory.
+- `./characters/<id>/` — swappable character library: `character.md`
+  (standardized front matter + persona) and `notes/` (its RAG notes);
+  `_TEMPLATE/` and `README.md` show how to add one (§6c).
+- `./slots.yaml` — which character sits in which slot (`node_a/b/c`).
+- `./mem_banks/<slot>/<character_id>/` — per-slot, per-character state
+  (LightMem, RAG index, emotion model, wins).
 
 ---
 
@@ -120,7 +123,7 @@ set**, and their **own private scenario/objective queue**.
   - **EmoMAS core:** 7×7 game-theory lookup, 392-state tabular Q-learning
     (`alpha=0.1, gamma=0.9`), Bayesian orchestrator, circular eligibility
     buffer, `RingPacket` math.
-  - **Character memory:** per-node LightMem backed by `./mem_banks/node_*` with
+  - **Character memory:** per-node LightMem backed by `./mem_banks/node_*/<character>` with
     time/turn-decay reranking (old memories fade, not deleted). Keep memory
     storage separate from EmoMAS policy weights.
 - **GPU (1 shared stateless `coherence_vllm`):**
@@ -198,14 +201,33 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
 
 ## 6c. Character matches — `emomas/character/` (Stage 1, host)
 Design: `proposals/character_dialogue/DESIGN.md`. Two characters negotiate a
-debt scenario turn by turn (`scripts/run_character_match.py`; pairings and role
-swap in `emomas/character/schedule.py`, the one place to change them).
-- **Each side is private:** its own prompt (`prompts/node_x.md`), its own RAG
-  index over `skills/node_x/*.md` and its own wins (`mem_banks/node_x/rag/`,
-  refused if the manifest names another node), its own
-  `BayesianTransitionModel` saved to `mem_banks/node_x/emotion_model.json`.
-- **Stateless calls:** exactly one system message (character + retrieved notes)
-  and one user message (role template + dialog so far).
+debt scenario turn by turn (`scripts/run_character_match.py`; which slots meet,
+and the role swap, in `emomas/character/schedule.py`).
+- **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
+  networks and keys. The character is swappable: `characters/<id>/character.md`
+  (YAML front matter, schema `SCHEMA` in `character/character.py`, + persona
+  body) and `characters/<id>/notes/*.md`. `slots.yaml` seats one character per
+  slot; `--slot_a/--slot_b/--slot_c` override it for one run.
+  `scripts/characters.py` lists / creates (`new`) / validates / seats
+  (`assign`) / renders (`show`) characters. See `characters/README.md`.
+- **Rendered prompt** = heading from `display_name` + body + Style
+  (opening/concession) + Hard rules: the shared rules, written for the slot
+  ("you cannot see nodes B or C"), then the character's own `hard_rules`. A
+  character file cannot drop the shared rules (a `## Hard rules` section in the
+  body is refused). `preferred/avoided_emotions` are recorded, not yet used.
+- **State per slot AND character:** `mem_banks/<slot>/<character_id>/`
+  (`state.json` owner, `rag/`, `emotion_model.json`, `wins.jsonl`), each stamped
+  with slot, character_id and version. Swapped back into the same slot it
+  resumes; in another slot it starts fresh; a version bump starts fresh; any
+  owner mismatch raises `OwnershipError`.
+- **Compose:** each pod mounts only `characters/<its character>` (read-only, at
+  `/character`) and `mem_banks/<its slot>/<its character>` (at `/mem_bank`).
+  After changing `slots.yaml` run `python scripts/apply_slots.py` (writes the
+  gitignored `docker-compose.slots.yml`; use `-f docker-compose.sidecar.yml -f
+  docker-compose.slots.yml`). `check_isolation.py` fails if a pod's mounts do
+  not match `slots.yaml`, mount another slot's state or another character.
+- **Stateless calls:** exactly one system message (character + retrieved notes
+  + its role override) and one user message (role template + dialog so far).
 - **Cache clearing** (`LLM_SERVER=llamacpp` only; vLLM untouched): every chat and
   embedding call sends `cache_prompt:false`, the chat reply must show
   `timings.cache_n == 0`, and afterwards every slot is erased and a second erase
@@ -218,8 +240,9 @@ swap in `emomas/character/schedule.py`, the one place to change them).
   `R = clip(O_i)·(1−m)`; each character privately reads its counterpart, and
   that read enters its orchestrator context (`opp_high`/`opp_low`). Each side's
   orchestrator learns from its own discounted R.
-- Starter notes in `skills/node_x/` are drafts for Addi to edit.
-- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models).
+- Notes under `characters/*/notes/` are drafts for Addi to edit.
+- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models)
+  and `python scripts/characters.py validate`.
 - Stage 2 (verifier relay between pods) is not built.
 
 ---

@@ -1,4 +1,4 @@
-_Draft, for Addi to edit. Written only from prompts/node_a.md; no real people, no pressure tactics._
+_Draft, for Addi to edit. Written only from characters/anchor/character.md; no real people, no pressure tactics._
 
 # Open from a justified reference point
 

@@ -173,12 +173,12 @@ services:
     container_name: node_a
     environment:
       NODE_ID: node_a
-      CHARACTER_PROMPT: /prompts/node_a.md
+      CHARACTER_ID: anchor              # seat: slots.yaml -> scripts/apply_slots.py
+      CHARACTER_DIR: /character
       PG_DSN: postgres://node_a:${POSTGRES_PASSWORD_A}@postgres_a:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
       LLM_SERVER: ${LLM_SERVER:-vllm}   # llamacpp => cache_prompt=false + slot erase per call
       EMBED_ENDPOINT: http://coherence_embed:8080/v1
-      SKILLS_DIR: /skills
       MEM_BANK: /mem_bank
       CAIRN_ENDPOINT: http://cairn-server:8000
       RING_OUT: ring_a_to_b          # sends to node_b
@@ -196,9 +196,8 @@ services:
       REWARD_PORT: "9200"
     secrets: [reward_a, ring_a_to_b, ring_c_to_a]
     volumes:
-      - ./prompts/node_a.md:/prompts/node_a.md:ro
-      - ./skills/node_a:/skills:ro
-      - ./mem_banks/node_a:/mem_bank
+      - ./characters/anchor:/character:ro
+      - ./mem_banks/node_a/anchor:/mem_bank
     networks: [pod_a_net, ring_a_to_b, ring_c_to_a, inference_a, cairn_a, reward_a_net]
     depends_on:
       postgres_a: { condition: service_started }
@@ -210,12 +209,12 @@ services:
     container_name: node_b
     environment:
       NODE_ID: node_b
-      CHARACTER_PROMPT: /prompts/node_b.md
+      CHARACTER_ID: bridge              # seat: slots.yaml -> scripts/apply_slots.py
+      CHARACTER_DIR: /character
       PG_DSN: postgres://node_b:${POSTGRES_PASSWORD_B}@postgres_b:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
       LLM_SERVER: ${LLM_SERVER:-vllm}   # llamacpp => cache_prompt=false + slot erase per call
       EMBED_ENDPOINT: http://coherence_embed:8080/v1
-      SKILLS_DIR: /skills
       MEM_BANK: /mem_bank
       CAIRN_ENDPOINT: http://cairn-server:8000
       RING_OUT: ring_b_to_c          # sends to node_c
@@ -233,9 +232,8 @@ services:
       REWARD_PORT: "9200"
     secrets: [reward_b, ring_b_to_c, ring_a_to_b]
     volumes:
-      - ./prompts/node_b.md:/prompts/node_b.md:ro
-      - ./skills/node_b:/skills:ro
-      - ./mem_banks/node_b:/mem_bank
+      - ./characters/bridge:/character:ro
+      - ./mem_banks/node_b/bridge:/mem_bank
     networks: [pod_b_net, ring_b_to_c, ring_a_to_b, inference_b, cairn_b, reward_b_net]
     depends_on:
       postgres_b: { condition: service_started }
@@ -247,12 +245,12 @@ services:
     container_name: node_c
     environment:
       NODE_ID: node_c
-      CHARACTER_PROMPT: /prompts/node_c.md
+      CHARACTER_ID: closer              # seat: slots.yaml -> scripts/apply_slots.py
+      CHARACTER_DIR: /character
       PG_DSN: postgres://node_c:${POSTGRES_PASSWORD_C}@postgres_c:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
       LLM_SERVER: ${LLM_SERVER:-vllm}   # llamacpp => cache_prompt=false + slot erase per call
       EMBED_ENDPOINT: http://coherence_embed:8080/v1
-      SKILLS_DIR: /skills
       MEM_BANK: /mem_bank
       CAIRN_ENDPOINT: http://cairn-server:8000
       RING_OUT: ring_c_to_a          # sends to node_a
@@ -270,9 +268,8 @@ services:
       REWARD_PORT: "9200"
     secrets: [reward_c, ring_c_to_a, ring_b_to_c]
     volumes:
-      - ./prompts/node_c.md:/prompts/node_c.md:ro
-      - ./skills/node_c:/skills:ro
-      - ./mem_banks/node_c:/mem_bank
+      - ./characters/closer:/character:ro
+      - ./mem_banks/node_c/closer:/mem_bank
     networks: [pod_c_net, ring_c_to_a, ring_b_to_c, inference_c, cairn_c, reward_c_net]
     depends_on:
       postgres_c: { condition: service_started }

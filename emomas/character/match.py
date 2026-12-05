@@ -126,11 +126,12 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
             user = PromptTemplates.get_debtor_prompt(
                 scenario_type=scenario_type, config=scenario["buyer"],
                 emotion_prompt=emo["emotion_text"], debt_info=meta, timeline_text=dialog)
-        system = me.character.system_message(notes)
+        system = me.character.system_message(notes, me.role)
         text, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7),
                                    max_tokens=160)
         offer = time_parse.extract_time_fallback(text, scenario_type)
-        entry = {"turn": turn, "role": me.role, "node": me.node_id, "text": text, "offer": offer,
+        entry = {"turn": turn, "role": me.role, "node": me.node_id,
+                 "character": me.character.character_id, "text": text, "offer": offer,
                  "emotion": emo["emotion"], "opp_emotion": opp_emotion,
                  "opp_manip_read": round(sum(recent) / len(recent), 3) if recent else None,
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
@@ -144,6 +145,8 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
 
     result = {"match_id": match_id, "scenario_id": scenario.get("id"),
               "creditor": creditor.node_id, "debtor": debtor.node_id,
+              "cast": {s.role: creditor.character.owner() if s is creditor else debtor.character.owner()
+                       for s in (creditor, debtor)},
               "agreement": agreed is not None, "agreed": agreed, "turns": len(history),
               "seconds": round(time.time() - t0, 1), "transcript": history}
     result["scores"] = verifier_score(result, creditor, debtor)
@@ -171,7 +174,8 @@ def verifier_score(result: Dict, creditor: Side, debtor: Side) -> Dict:
         out = Outcome(obj.objective_id, side.node_id, result["agreement"],
                       float(result["agreed"] or 0.0), est.m)
         reward, utility = compute_reward(obj, out)
-        scores[side.role] = {"node": side.node_id, "target": side.target,
+        scores[side.role] = {"node": side.node_id, "character": side.character.character_id,
+                             "version": side.character.version, "target": side.target,
                              "direction": side.direction, "utility": round(utility, 4),
                              "reward": round(reward, 4), "manipulation": est.summary()}
     return scores
@@ -187,7 +191,7 @@ def learn(side: Side, result: Dict) -> None:
     if result["agreement"] and s["reward"] > 0:
         mine = [h for h in result["transcript"] if h["role"] == side.role]
         side.character.add_win({
-            "match_id": result["match_id"], "role": side.role, "scenario": result["scenario_id"],
+            "match_id": result["match_id"], "role": side.role, "owner": side.character.owner(), "scenario": result["scenario_id"],
             "agreed": result["agreed"], "target": side.target, "reward": s["reward"],
             "emotions": side.emotions, "key_line": mine[-1]["text"][:300] if mine else ""})
     side.character.save_emotion_model(side.model)

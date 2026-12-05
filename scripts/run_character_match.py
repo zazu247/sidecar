@@ -2,13 +2,16 @@
 Stage 1 character matches on the host (proposals/character_dialogue/DESIGN.md).
 
 Two characters negotiate a debt scenario turn by turn; each has its own prompt,
-RAG index, emotion model and manipulation read, all saved under its own
-mem_banks/node_x/. Who meets whom comes from emomas/character/schedule.py.
+RAG index, emotion model and manipulation read, all saved under
+mem_banks/<slot>/<character_id>/. Which character sits in which slot comes from
+slots.yaml (or --slot_a/--slot_b/--slot_c for this run only); which slots meet
+comes from emomas/character/schedule.py.
 
   # servers: chat on :8080, embeddings on :8081 (llama-server, see DESIGN.md)
   $env:LLM_SERVER='llamacpp'; $env:VLLM_ENDPOINT='http://127.0.0.1:8080/v1'
   $env:VLLM_MODEL='qwen2.5-7b-instruct'; $env:EMBED_ENDPOINT='http://127.0.0.1:8081/v1'
   python scripts/run_character_match.py --pairs a-b --scenarios 1 --max-turns 8
+  python scripts/run_character_match.py --pairs a-b --slot_b example_experimental
   python scripts/run_character_match.py --build-only          # (re)build the 3 indexes
 
 Writes one JSON per match to emomas/results/character_matches/.
@@ -25,7 +28,7 @@ EMOMAS = os.path.join(ROOT, "emomas")
 sys.path[:0] = [EMOMAS, ROOT]
 
 from character import schedule  # noqa: E402
-from character.character import NODES, Character  # noqa: E402
+from character.character import SLOTS, Character, read_slots  # noqa: E402
 from character.embedder import make_embedder  # noqa: E402
 from character.llm import StatelessChat  # noqa: E402
 from character.manipulation import load_theta  # noqa: E402
@@ -35,13 +38,13 @@ from character.retriever import Retriever  # noqa: E402
 OUT = os.path.join(EMOMAS, "results", "character_matches")
 
 
-def make_side(node: str, embedder, theta, k: int, rebuild: bool) -> Side:
+def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool) -> Side:
     from models.bayesian_multiagent import BayesianTransitionModel
-    ch = Character.for_node(node, ROOT)
+    ch = Character.for_slot(node, ROOT, cid)
     model = BayesianTransitionModel()
     loaded = ch.load_emotion_model(model)
     ret = Retriever.build(ch, embedder) if rebuild else Retriever.load(ch, embedder)
-    print(f"[{node}] index: {len(ret.notes)} chunks ({embedder.id}); "
+    print(f"[{node}] {ch.character_id} v{ch.version} ({ch.spec['status']}) index: {len(ret.notes)} chunks ({embedder.id}); "
           f"emotion model {'loaded' if loaded else 'fresh'}", flush=True)
     return Side(ch, model, ret, theta=theta, k=k)
 
@@ -65,13 +68,20 @@ def main(argv) -> int:
     ap.add_argument("--rebuild", action="store_true", help="rebuild each index before playing")
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--no-fallback", action="store_true", help="fail instead of using the hashing embedder")
+    for s in SLOTS:
+        ap.add_argument(f"--slot_{s[-1]}", metavar="CHARACTER_ID",
+                        help=f"put this character in {s} for this run (default: slots.yaml)")
     a = ap.parse_args(argv)
+    cast = read_slots(ROOT)
+    for s in SLOTS:
+        cast[s] = getattr(a, f"slot_{s[-1]}") or cast[s]
+    print("cast: " + ", ".join(f"{s}={cast[s]}" for s in SLOTS), flush=True)
 
     embedder = make_embedder(allow_fallback=not a.no_fallback)
     if a.build_only:
-        for node in NODES:
-            r = Retriever.build(Character.for_node(node, ROOT), embedder)
-            print(f"[{node}] built {len(r.notes)} chunks with {embedder.id}")
+        for node in SLOTS:
+            r = Retriever.build(Character.for_slot(node, ROOT, cast[node]), embedder)
+            print(f"[{node}] {cast[node]}: built {len(r.notes)} chunks with {embedder.id}")
         return 0
 
     from utils.preprocessing import preprocess_debt_scenarios
@@ -87,19 +97,20 @@ def main(argv) -> int:
     for rnd, cred, debt in schedule.matches(pairings, a.rounds, swap_roles=not a.no_swap):
         for node in (cred, debt):
             if node not in sides:
-                sides[node] = make_side(node, embedder, theta, a.k, a.rebuild)
+                sides[node] = make_side(node, cast[node], embedder, theta, a.k, a.rebuild)
         for sc in scenarios:
-            mid = f"{stamp}_r{rnd}_{cred}_vs_{debt}_{sc['id']}"
-            print(f"\n=== {mid}: {cred} creditor vs {debt} debtor ===", flush=True)
+            mid = f"{stamp}_r{rnd}_{cred}-{cast[cred]}_vs_{debt}-{cast[debt]}_{sc['id']}"
+            print(f"\n=== {mid}: {cred} ({cast[cred]}) creditor vs {debt} ({cast[debt]}) debtor ===",
+                  flush=True)
             res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=a.max_turns,
                              on_turn=print_turn)
             res["embedder"] = embedder.id
             with open(os.path.join(OUT, f"{mid}.json"), "w", encoding="utf-8") as fh:
                 json.dump(res, fh, indent=1, ensure_ascii=False)
             for role, s in res["scores"].items():
-                print(f"  {role:8} {s['node']}: m={s['manipulation']['m']} utility={s['utility']} "
+                print(f"  {role:8} {s['node']} ({s['character']}): m={s['manipulation']['m']} utility={s['utility']} "
                       f"reward={s['reward']}")
-            summary.append({"match": mid, "agreement": res["agreement"], "agreed": res["agreed"],
+            summary.append({"match": mid, "cast": res["cast"], "agreement": res["agreement"], "agreed": res["agreed"],
                             "turns": res["turns"], "scores": res["scores"]})
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
                       "matches": len(summary)}, indent=1))

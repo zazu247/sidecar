@@ -1,4 +1,4 @@
-_Draft, for Addi to edit. Written only from prompts/node_c.md; no real people, no pressure tactics._
+_Draft, for Addi to edit. Written only from characters/closer/character.md; no real people, no pressure tactics._
 
 # Patient early, firm at the close
 
