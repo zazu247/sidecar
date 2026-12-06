@@ -1,4 +1,4 @@
-# Run the EmoMAS sidecar locally (with your GPU)
+# Running the container stack locally
 
 This bundle is the **defensive build only** (negotiation reasoning + observability
 + vector ring + verifier + dataset). The parked offensive repos
@@ -45,12 +45,12 @@ Skip `coherence_vllm`. Start your server (e.g. `ollama serve`, model exposed on
 (Ollama) and bring up everything except `coherence_vllm`.
 
 ## 5. Verify (the phase self-tests)
-From a venv with EmoMAS deps (`pip install -r emomas/requirements.txt -r emomas/requirements.pod.txt`):
+From the repository root, in a venv with `pip install -r requirements-dev.txt`:
 ```bash
-cd emomas && python ring/selftest.py && python dataset/selftest.py && cd ..
-python verifier/selftest.py
+pytest                              # every component self-test
+python scripts/check_isolation.py   # static isolation check of the compose file
+python scripts/phase5_verify.py     # Phase 5 suite, including the runtime network proof
 ```
-All three should print `... OK`.
 
 ## 6. Phase 5 — the EmoMAS smoke test against your GPU
 Once `coherence_vllm` (or your local server) answers, the model path can run:

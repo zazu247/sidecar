@@ -1,5 +1,5 @@
 """
-EmoMAS core checks (BUGFIX_PLAN items 7-13). Run from emomas/:  python models/selftest_core.py
+EmoMAS core checks (docs/bugfix-log-2026-12-05.md items 7-13). Run from emomas/:  python models/selftest_core.py
 
 No LLM is called. If langgraph / langchain are not installed (a bare venv), small
 stand-ins are registered so the negotiator modules import; the pod image has the

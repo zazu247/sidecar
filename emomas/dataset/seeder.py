@@ -59,7 +59,7 @@ def _clock(s) -> Optional[float]:
         return None
 
 
-# Decision 15 (BUGFIX_PLAN): bedtimes are minutes past 8 PM everywhere — the
+# Decision 15 (docs/bugfix-log-2026-12-05.md): bedtimes are minutes past 8 PM everywhere — the
 # seeder, the experiments (utils/preprocessing.py) and the negotiators
 # (llm/time_parse.py, BEDTIME_ANCHOR_HOUR). Every SSAD bedtime is after 8 PM, so
 # targets stay positive and O_i = (T - A) / T keeps its sign.
