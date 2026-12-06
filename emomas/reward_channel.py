@@ -81,8 +81,8 @@ def verify_frame(raw: bytes, key: bytes, node_id: str, nonces: NonceCache,
         cmd = body["cmd"]
         ts_ms = int(body["ts_ms"])
         nonce = str(body["nonce"])
-    except Exception:
-        raise RewardRejected("malformed frame")
+    except Exception as exc:
+        raise RewardRejected("malformed frame") from exc
     if not isinstance(mac, str) or not hmac.compare_digest(mac, mac_of(key, body)):
         raise RewardRejected("bad mac")
     if body.get("node_id") != node_id or not isinstance(cmd, dict) or cmd.get("node_id") != node_id:

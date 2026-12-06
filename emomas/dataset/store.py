@@ -102,10 +102,10 @@ class UnifiedDatasetLoader:
             cur.execute(f"UPDATE emomas_master_dataset SET is_winning = 1 "
                         f"WHERE global_id = {self._ph}", (winning_global_id,))
             self.conn.commit()
-        except Exception:
+        except Exception as exc:
             self.conn.rollback()
             if objective_id and self.harvest_logged(objective_id):
-                raise DuplicateHarvest(objective_id)
+                raise DuplicateHarvest(objective_id) from exc
             raise
         return len(rows)
 
@@ -155,10 +155,13 @@ class UnifiedDatasetLoader:
         q = "SELECT COUNT(*) FROM emomas_master_dataset WHERE 1=1"
         args: List[Any] = []
         if dataset_id:
-            q += f" AND dataset_id = {self._ph}"; args.append(dataset_id)
+            q += f" AND dataset_id = {self._ph}"
+            args.append(dataset_id)
         if source_origin:
-            q += f" AND source_origin = {self._ph}"; args.append(source_origin)
-        cur = self.conn.cursor(); cur.execute(q, tuple(args))
+            q += f" AND source_origin = {self._ph}"
+            args.append(source_origin)
+        cur = self.conn.cursor()
+        cur.execute(q, tuple(args))
         n = cur.fetchone()[0]
         self._end_read()
         return n
@@ -167,8 +170,10 @@ class UnifiedDatasetLoader:
         q = "SELECT embedding FROM emomas_master_dataset WHERE embedding IS NOT NULL"
         args: List[Any] = []
         if dataset_id:
-            q += f" AND dataset_id = {self._ph}"; args.append(dataset_id)
-        cur = self.conn.cursor(); cur.execute(q, tuple(args))
+            q += f" AND dataset_id = {self._ph}"
+            args.append(dataset_id)
+        cur = self.conn.cursor()
+        cur.execute(q, tuple(args))
         out = [_json_value(r[0]) for r in cur.fetchall()]
         self._end_read()
         return out
@@ -187,7 +192,8 @@ class UnifiedDatasetLoader:
         )
         SELECT global_id FROM anc ORDER BY depth;
         """
-        cur = self.conn.cursor(); cur.execute(sql, (winning_global_id,))
+        cur = self.conn.cursor()
+        cur.execute(sql, (winning_global_id,))
         out = [r[0] for r in cur.fetchall()]
         self._end_read()
         return out

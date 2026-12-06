@@ -58,7 +58,8 @@ def validate(name, path):
         try:
             t, d = float(r[m["target_col"]]), float(r[m["demand_col"]])
         except ValueError:
-            errs.append(f"{line}: target/demand not numeric"); continue
+            errs.append(f"{line}: target/demand not numeric")
+            continue
         for label, v in (("target", t), ("demand", d)):
             if not lo <= v <= hi:
                 errs.append(f"{line}: {label} {v} outside {lo}-{hi}")

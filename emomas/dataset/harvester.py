@@ -25,7 +25,8 @@ def _derive(base: CanonicalRow, origin: str, epoch: int, parent_id: str,
             note: str, nudge: float) -> CanonicalRow:
     pf = dict(base.psychological_fields)
     pf["decision_dilemma"] = (pf.get("decision_dilemma", "") + f" | {note}").strip(" |")
-    payload = dict(base.domain_payload); payload["_synth"] = note
+    payload = dict(base.domain_payload)
+    payload["_synth"] = note
     tv = base.target_value
     if tv is not None:
         tv = round(tv * (1.0 + nudge), 4)
@@ -68,8 +69,10 @@ def harvest_winning_path(loader: UnifiedDatasetLoader, winning_global_id: str,
         # The primary win (j==0) is the whole point of harvesting a verified win,
         # so it is always kept; extra win variations are dedup-gated.
         if j > 0 and is_duplicate(r.embedding, existing):
-            dropped += 1; continue
-        to_insert.append(r); existing.append(r.embedding)
+            dropped += 1
+            continue
+        to_insert.append(r)
+        existing.append(r.embedding)
         win_rows.append(r)
 
     # 3-5 win_counterfactual rows as children of the primary scenario_win
@@ -80,8 +83,10 @@ def harvest_winning_path(loader: UnifiedDatasetLoader, winning_global_id: str,
                     note=f"cf{j+1}", nudge=rng.uniform(-0.15, 0.15))
         r.embedding = embedder(r.text_blob())
         if is_duplicate(r.embedding, existing):
-            dropped += 1; continue
-        to_insert.append(r); existing.append(r.embedding)
+            dropped += 1
+            continue
+        to_insert.append(r)
+        existing.append(r.embedding)
 
     # One transaction: harvest log (idempotency), the rows, the winner flag.
     # Raises DuplicateHarvest if this objective was already harvested.

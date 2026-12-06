@@ -48,7 +48,9 @@ def _clock(s) -> Optional[float]:
     ampm = None
     for tag in ("AM", "PM"):
         if t.endswith(tag):
-            ampm = tag; t = t[:-len(tag)].strip(); break
+            ampm = tag
+            t = t[:-len(tag)].strip()
+            break
     try:
         hh, mm = (t.split(":") + ["0"])[:2]
         h = int(hh) % 12 + (12 if ampm == "PM" else 0)
