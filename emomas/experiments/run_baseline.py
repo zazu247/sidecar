@@ -127,8 +127,8 @@ def main():
     print(f"  Model Type: {final_stats.get('model_type', 'unknown')}")
     print(f"  Total Negotiations: {final_stats.get('negotiation_count', 0)}")
     print(f"  Overall Success Rate: {final_stats.get('success_rate', 0):.1%}")
-    print(f"  Emotion Strategy: Always Neutral")
-    print(f"  Learning Capability: None (Pure Baseline)")
+    print("  Emotion Strategy: Always Neutral")
+    print("  Learning Capability: None (Pure Baseline)")
     
     # Comparison baseline info
     print("\\n📈 BASELINE CHARACTERISTICS")
@@ -154,7 +154,7 @@ def main():
             'model_description': 'Vanilla baseline with no emotion optimization'
         }, f, indent=2)
     
-    print(f"\\n📁 FILES SAVED")
+    print("\\n📁 FILES SAVED")
     print(f"  Main Results: {args.out_dir}/vanilla_baseline_*.json")
     print(f"  Summary: {args.out_dir}/summary_*.txt") 
     print(f"  Configuration: {config_file}")

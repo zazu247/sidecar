@@ -16,7 +16,7 @@ embedder built it, so an index is never queried with a different embedder.
 import os
 import sys
 import urllib.error
-from typing import List, Optional, Sequence
+from typing import Optional, Sequence
 
 import numpy as np
 

@@ -18,7 +18,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "emomas"), ROOT]
 
-from character.character import (SLOTS, Character, CharacterSpecError, _ID, library_ids,  # noqa: E402
+from character.character import (SLOTS, CharacterSpecError, _ID, library_ids,  # noqa: E402
                                  parse_spec, read_slots, render_prompt)
 
 LIB = os.path.join(ROOT, "characters")

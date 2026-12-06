@@ -3,8 +3,7 @@ Base model interface for all emotion optimization models
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, List, Any
-import numpy as np
+from typing import Dict, Any
 
 class BaseEmotionModel(ABC):
     """Base class for all emotion optimization models"""

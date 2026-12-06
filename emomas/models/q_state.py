@@ -16,7 +16,7 @@ Learning: per-turn TD(0) over the whole episode, terminal reward only
 """
 
 import itertools
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 

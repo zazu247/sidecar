@@ -9,7 +9,6 @@ from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 import os
-import time
 from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 from llm import time_parse
 
@@ -126,10 +125,10 @@ def run_vanilla_baseline_experiment(
     
     all_negotiation_results = []
     
-    print(f"🎯 Starting Vanilla Baseline Experiment")
+    print("🎯 Starting Vanilla Baseline Experiment")
     print(f"📊 Scenarios: {len(scenarios)}, Iterations: {iterations}")
     print(f"🤖 Models: {model_creditor} vs {model_debtor}")
-    print(f"� Strategy: Pure LLM negotiation (no emotion selection)")
+    print("� Strategy: Pure LLM negotiation (no emotion selection)")
     print("-" * 50)
     
     for iteration in range(iterations):
@@ -175,14 +174,14 @@ def run_vanilla_baseline_experiment(
             try:
                 print(f"🧹 Starting cleanup for negotiation {i+1}...")
                 negotiator.cleanup_models()
-                print(f"✅ Cleanup completed successfully")
+                print("✅ Cleanup completed successfully")
             except Exception as e:
                 print(f"⚠️ Cleanup error: {e}")
-                print(f"🔄 Attempting emergency GPU cleanup...")
+                print("🔄 Attempting emergency GPU cleanup...")
                 try:
                     if TORCH_AVAILABLE and torch.cuda.is_available():
                         torch.cuda.empty_cache()
-                        print(f"✅ Emergency cleanup completed")
+                        print("✅ Emergency cleanup completed")
                 except Exception as e2:
                     print(f"❌ Emergency cleanup failed: {e2}")
            
@@ -276,7 +275,7 @@ def run_vanilla_baseline_experiment(
     with open(summary_file, "w") as f:
         f.write("VANILLA BASELINE EXPERIMENT SUMMARY\n")
         f.write("=" * 50 + "\n\n")
-        f.write(f"Experiment Type: Vanilla Baseline (Pure LLM Negotiation)\n")
+        f.write("Experiment Type: Vanilla Baseline (Pure LLM Negotiation)\n")
         f.write(f"Total Negotiations: {len(all_negotiation_results)}\n")
         
         # Add CI information to summary
@@ -301,13 +300,13 @@ def run_vanilla_baseline_experiment(
         for reason, count in failure_reasons.items():
             f.write(f"  {reason}: {count} ({count/len(failed)*100:.1f}%)\n")
         
-        f.write(f"\nModel Configuration:\n")
+        f.write("\nModel Configuration:\n")
         f.write(f"  Creditor Model: {model_creditor}\n")
         f.write(f"  Debtor Model: {model_debtor}\n")
-        f.write(f"  Emotion Strategy: None (Pure LLM)\n")
+        f.write("  Emotion Strategy: None (Pure LLM)\n")
         f.write(f"  Max Dialog Length: {max_dialog_len}\n")
     
-    print(f"\n📊 VANILLA BASELINE RESULTS")
+    print("\n📊 VANILLA BASELINE RESULTS")
     print("=" * 50)
     print(f"✅ Success Rate: {success_rate:.1%}")
     print(f"📈 Avg Collection Rate: {avg_collection_rate:.3f}")

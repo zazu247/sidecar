@@ -185,7 +185,7 @@ def main():
             'model_description': 'Prompt-based model with random emotion selection'
         }, f, indent=2)
     
-    print(f"\\n📁 FILES SAVED")
+    print("\\n📁 FILES SAVED")
     print(f"  Main Results: {args.out_dir}/prompt_based_*.json")
     print(f"  Summary: {args.out_dir}/summary_*.txt") 
     print(f"  Configuration: {config_file}")

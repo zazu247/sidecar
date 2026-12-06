@@ -6,11 +6,11 @@ Focuses on psychological consistency, emotional transitions, and behavioral memo
 import os
 import json
 import numpy as np
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any
 from models.base_model import BaseEmotionModel
 from datetime import datetime
-from collections import defaultdict, deque
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from collections import defaultdict
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 from llm import time_parse
 
 class CoherenceEmotionModel(BaseEmotionModel):
@@ -302,7 +302,7 @@ def run_coherence_experiment(
             result = negotiator.run_negotiation(max_dialog_len=max_dialog_len)
             
             if result.get('final_state') == 'accept':
-                print(f"✅ Success")
+                print("✅ Success")
             else:
                 print(f"❌ Failed - {result.get('final_state', 'unknown')}")
             
@@ -384,7 +384,7 @@ def run_coherence_experiment(
         print(format_ci_results(results['statistical_analysis']))
         print("="*80)
     
-    print(f"\n📊 COHERENCE RESULTS")
+    print("\n📊 COHERENCE RESULTS")
     print("=" * 50)
     print(f"✅ Success Rate: {success_rate:.1%}")
     print(f"📈 Avg Collection Rate: {avg_collection_rate:.3f}")

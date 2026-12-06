@@ -104,7 +104,7 @@ def open_dataset(node_id: str, seed: bool = False, dsn: str = None):
     no DSN is configured (check-only / local runs)."""
     dsn = dsn or os.environ.get("PG_DSN", "")
     if not dsn:
-        print(f"[dataset] PG_DSN not set; dataset disabled", flush=True)
+        print("[dataset] PG_DSN not set; dataset disabled", flush=True)
         return None
     import psycopg
     from dataset import apply_schema, UnifiedDatasetLoader, seed_all

@@ -16,7 +16,6 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import argparse
-import json
 from datetime import datetime
 from dotenv import load_dotenv
 
@@ -66,8 +65,8 @@ def main():
     print("="*80)
     print(f"Iterations: {args.iterations}")
     print(f"Scenarios: {len(test_scenarios)}")
-    print(f"Agents: Game Theory, Online RL, Emotional Coherence")
-    print(f"Orchestrator: GPT-4o-mini LLM")
+    print("Agents: Game Theory, Online RL, Emotional Coherence")
+    print("Orchestrator: GPT-4o-mini LLM")
     print(f"Creditor Model: {args.model_creditor}")
     print(f"Debtor Model: {args.model_debtor}")
     print(f"Debtor Emotion: {args.debtor_emotion}")

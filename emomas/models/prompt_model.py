@@ -10,7 +10,7 @@ from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 import os
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 from llm import time_parse
 
 # Seven emotions for selection
@@ -134,10 +134,10 @@ def run_prompt_based_experiment(
     
     all_negotiation_results = []
     
-    print(f"🎯 Starting Prompt-Based Experiment")
+    print("🎯 Starting Prompt-Based Experiment")
     print(f"📊 Scenarios: {len(scenarios)}, Iterations: {iterations}")
     print(f"🤖 Models: {model_creditor} vs {model_debtor}")
-    print(f"😊 Strategy: Random emotion prompts (7 emotions)")
+    print("😊 Strategy: Random emotion prompts (7 emotions)")
     print(f"🎭 Emotions: {', '.join(EMOTIONS)}")
     print("-" * 50)
     
@@ -272,7 +272,7 @@ def run_prompt_based_experiment(
     with open(summary_file, "w") as f:
         f.write("PROMPT-BASED EXPERIMENT SUMMARY\n")
         f.write("=" * 50 + "\n\n")
-        f.write(f"Experiment Type: Prompt-Based (Random Emotion Selection)\n")
+        f.write("Experiment Type: Prompt-Based (Random Emotion Selection)\n")
         f.write(f"Total Negotiations: {len(all_negotiation_results)}\n")
         f.write(f"Success Rate: {success_rate:.1%}\n")
         f.write(f"Average Collection Rate: {avg_collection_rate:.3f}\n")
@@ -292,13 +292,13 @@ def run_prompt_based_experiment(
         for reason, count in failure_reasons.items():
             f.write(f"  {reason}: {count} ({count/len(failed)*100:.1f}%)\n")
         
-        f.write(f"\nModel Configuration:\n")
+        f.write("\nModel Configuration:\n")
         f.write(f"  Creditor Model: {model_creditor}\n")
         f.write(f"  Debtor Model: {model_debtor}\n")
-        f.write(f"  Emotion Strategy: Random Selection from 7 Emotions\n")
+        f.write("  Emotion Strategy: Random Selection from 7 Emotions\n")
         f.write(f"  Max Dialog Length: {max_dialog_len}\n")
     
-    print(f"\n📊 PROMPT-BASED RESULTS")
+    print("\n📊 PROMPT-BASED RESULTS")
     print("=" * 50)
     
     # Print statistical analysis with confidence intervals
@@ -311,7 +311,7 @@ def run_prompt_based_experiment(
     print(f"💬 Avg Negotiation Rounds: {avg_rounds:.1f}")
     
     # Show emotion effectiveness
-    print(f"\n🎭 EMOTION EFFECTIVENESS")
+    print("\n🎭 EMOTION EFFECTIVENESS")
     for emotion, stats in emotion_success.items():
         print(f"  {emotion.title()}: {stats['success_rate']:.1%} ({stats['count']} uses)")
     

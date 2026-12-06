@@ -6,7 +6,6 @@ Provides 95% confidence intervals for success rates, collection rates, and negot
 import numpy as np
 from scipy import stats
 from typing import List, Tuple, Dict, Any
-import warnings
 
 def bootstrap_ci(data: List[float], stat_func=np.mean, n_bootstrap: int = 10000, alpha: float = 0.05) -> Tuple[float, float]:
     """
@@ -206,18 +205,18 @@ def format_ci_results(results: Dict[str, Any]) -> str:
     output.append("=" * 60)
     
     # Success Rate
-    output.append(f"🎯 Success Rate:")
+    output.append("🎯 Success Rate:")
     output.append(f"   Mean: {sr['mean']:.1%} ({sr['n_success']}/{sr['n_total']})")
     output.append(f"   95% CI: [{sr['ci_95'][0]:.1%}, {sr['ci_95'][1]:.1%}] ({sr['method']})")
     
     # Collection Rate
-    output.append(f"💰 Collection Rate:")
+    output.append("💰 Collection Rate:")
     output.append(f"   Mean: {cr['mean']:.3f} ± {cr['std']:.3f}")
     output.append(f"   95% CI: [{cr['ci_95'][0]:.3f}, {cr['ci_95'][1]:.3f}] ({cr['method']})")
     output.append(f"   Range: [{cr['min']:.3f}, {cr['max']:.3f}]")
     
     # Negotiation Rounds
-    output.append(f"🔄 Negotiation Rounds:")
+    output.append("🔄 Negotiation Rounds:")
     output.append(f"   Mean: {nr['mean']:.1f} ± {nr['std']:.1f}")
     output.append(f"   95% CI: [{nr['ci_95'][0]:.1f}, {nr['ci_95'][1]:.1f}] ({nr['method']})")
     output.append(f"   Range: [{nr['min']}, {nr['max']}], Median: {nr['median']:.1f}")

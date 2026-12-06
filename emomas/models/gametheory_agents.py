@@ -4,16 +4,13 @@ Includes Nash Equilibrium, Minimax, and Strategic Dominance approaches
 """
 
 import numpy as np
-import itertools
 from llm import time_parse
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Tuple
 from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 import os
-from scipy.optimize import minimize
-from scipy.spatial.distance import euclidean
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 
 class NashEquilibriumEmotionModel(BaseEmotionModel):
     """Nash Equilibrium based emotion selection for debt negotiation"""
@@ -707,7 +704,7 @@ def run_gametheory_experiment(
     if not os.path.exists(out_dir):
         os.makedirs(out_dir, exist_ok=True)
     
-    print(f"🎯 Running Game Theory Experiment - Nash Equilibrium")
+    print("🎯 Running Game Theory Experiment - Nash Equilibrium")
     
     # Use Nash Equilibrium by default
     return run_nash_equilibrium_experiment(

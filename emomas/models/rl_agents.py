@@ -10,7 +10,7 @@ from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 import os
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 from llm import time_parse
 from llm.negotiator import DebtNegotiator
 
@@ -724,7 +724,7 @@ def run_dqn_experiment(
     with open(summary_file, "w") as f:
         f.write("DQN EMOTION OPTIMIZATION EXPERIMENT SUMMARY\n")
         f.write("=" * 50 + "\n\n")
-        f.write(f"Experiment Type: DQN Emotion Optimization\n")
+        f.write("Experiment Type: DQN Emotion Optimization\n")
         f.write(f"Total Negotiations: {len(all_negotiations)}\n")
         
         # Add CI information to summary
@@ -748,10 +748,10 @@ def run_dqn_experiment(
         f.write("FAILURE BREAKDOWN:\n")
       
         
-        f.write(f"\nModel Configuration:\n")
+        f.write("\nModel Configuration:\n")
         f.write(f"  Creditor Model: {model_creditor}\n")
         f.write(f"  Debtor Model: {model_debtor}\n")
-        f.write(f"  Emotion Strategy: Deep Q-Network\n")
+        f.write("  Emotion Strategy: Deep Q-Network\n")
         f.write(f"  Max Dialog Length: {max_dialog_len}\n")
         f.write(f"  Final Exploration Rate: {model.exploration_rate:.3f}\n")
     
@@ -932,7 +932,7 @@ def run_qlearning_experiment(
     with open(summary_file, "w") as f:
         f.write("Q-LEARNING EMOTION OPTIMIZATION EXPERIMENT SUMMARY\\n")
         f.write("=" * 50 + "\\n\\n")
-        f.write(f"Experiment Type: Q-Learning Emotion Optimization\\n")
+        f.write("Experiment Type: Q-Learning Emotion Optimization\\n")
         f.write(f"Total Negotiations: {len(all_negotiations)}\\n")
         
         # Add CI information to summary
@@ -960,15 +960,15 @@ def run_qlearning_experiment(
             else:
                 f.write(f"  {reason}: {count} (0.0%)\n")
         
-        f.write(f"\nModel Configuration:\n")
+        f.write("\nModel Configuration:\n")
         f.write(f"  Creditor Model: {model_creditor}\n")
         f.write(f"  Debtor Model: {model_debtor}\n")
-        f.write(f"  Emotion Strategy: Q-Learning\n")
+        f.write("  Emotion Strategy: Q-Learning\n")
         f.write(f"  Max Dialog Length: {max_dialog_len}\n")
         f.write(f"  Final Exploration Rate: {model.exploration_rate:.3f}\n")
         f.write(f"  Q-Table Size: {len(model.q_table)}\n")
     
-    print(f"\n📊 Q-LEARNING RESULTS")
+    print("\n📊 Q-LEARNING RESULTS")
     print("=" * 50)
     print(f"✅ Success Rate: {success_rate:.1%}")
     print(f"📈 Avg Collection Rate: {avg_collection_rate:.3f}")
@@ -997,11 +997,11 @@ def run_rl_agents_experiment(
     if not os.path.exists(out_dir):
         os.makedirs(out_dir, exist_ok=True)
     
-    print(f"🎮 Running RL Agents Experiment")
+    print("🎮 Running RL Agents Experiment")
     
     # Use Q-Learning by default (no PyTorch dependency)
     if TORCH_AVAILABLE:
-        print(f"🔥 PyTorch available - using DQN agent")
+        print("🔥 PyTorch available - using DQN agent")
         return run_dqn_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -1013,7 +1013,7 @@ def run_rl_agents_experiment(
             out_dir=out_dir
         )
     else:
-        print(f"📊 PyTorch not available - using Q-Learning agent")
+        print("📊 PyTorch not available - using Q-Learning agent")
         return run_qlearning_experiment(
             scenarios=scenarios,
             iterations=iterations,

@@ -11,9 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import argparse
 import json
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from dotenv import load_dotenv
-from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 
 load_dotenv()
 
@@ -69,7 +68,7 @@ def run_experiment_on_dataset(
     experiment_start = time.time()
     print(f"⏱️ Starting {model_type} experiment at {datetime.now().strftime('%H:%M:%S')}")
     if model_type == "vanilla":
-        print(f"🎯 Running Vanilla Baseline (No Emotion Optimization)")
+        print("🎯 Running Vanilla Baseline (No Emotion Optimization)")
         results = run_vanilla_baseline_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -79,7 +78,7 @@ def run_experiment_on_dataset(
             out_dir=out_dir
         )
     elif model_type == "prompt":
-        print(f"🎭 Running Prompt-Based Model (Random Emotion Prompts)")
+        print("🎭 Running Prompt-Based Model (Random Emotion Prompts)")
         results = run_prompt_based_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -89,7 +88,7 @@ def run_experiment_on_dataset(
             out_dir=out_dir
         )
     elif model_type == "bayesian":
-        print(f"🧠 Running Bayesian Transition Optimization")
+        print("🧠 Running Bayesian Transition Optimization")
         results = run_bayesian_transition_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -101,7 +100,7 @@ def run_experiment_on_dataset(
             out_dir=out_dir
         )
     elif model_type == "gpt":
-        print(f"🤖 Running GPT Orchestrator")
+        print("🤖 Running GPT Orchestrator")
         results = run_gpt_orchestrator_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -113,7 +112,7 @@ def run_experiment_on_dataset(
             out_dir=out_dir
         )
     elif model_type == "rl_agents":
-        print(f"🎮 Running RL Agents (Reinforcement Learning)")
+        print("🎮 Running RL Agents (Reinforcement Learning)")
         results = run_qlearning_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -125,7 +124,7 @@ def run_experiment_on_dataset(
             out_dir=out_dir
         )
     elif model_type == "gametheory":
-        print(f"🎯 Running Game Theory Agents")
+        print("🎯 Running Game Theory Agents")
         results = run_strategic_dominance_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -137,7 +136,7 @@ def run_experiment_on_dataset(
             out_dir=out_dir
         )
     elif model_type == "coherence":
-        print(f"🎭 Running Coherence Agents (Emotional Consistency)")
+        print("🎭 Running Coherence Agents (Emotional Consistency)")
         results = run_coherence_experiment(
             scenarios=scenarios,
             iterations=iterations,
@@ -170,7 +169,7 @@ def run_experiment_on_dataset(
         'negotiations_per_minute': (iterations * len(scenarios)) / (experiment_time / 60) if experiment_time > 0 else 0
     })
     
-    print(f"⏱️ Dataset timing summary:")
+    print("⏱️ Dataset timing summary:")
     print(f"   📊 Preprocessing: {results['timing']['preprocessing_time_formatted']}")
     print(f"   🧠 Experiment: {results['timing']['experiment_time_formatted']}")
     print(f"   🏁 Total: {results['timing']['total_dataset_time_formatted']}")
@@ -246,7 +245,7 @@ def main():
         
         if not csv_path or not os.path.exists(csv_path):
             print(f"⚠️ Dataset file not found: {csv_path}")
-            print(f"   Please create the file or update the path in the script")
+            print("   Please create the file or update the path in the script")
             continue
         
         print("\n" + "="*80)
@@ -389,7 +388,7 @@ def main():
     print(f"⚡ Speed: {(total_negotiations / (overall_elapsed_time / 3600)):.1f} negotiations/hour")
     
     if dataset_timings:
-        print(f"\n📊 Per-Dataset Timing:")
+        print("\n📊 Per-Dataset Timing:")
         for dataset, duration in dataset_timings.items():
             print(f"   {dataset}: {duration/60:.2f} minutes")
     
