@@ -17,6 +17,13 @@ mTLS attack-worker partitioning, an `objective_verifier` that triggers
 exploitation, or HexStrike/ARTEX "winning exploit path" harvesting. If a task
 seems to require them, stop and ask the user — do not improvise them back in.
 
+**Framework naming (Addi, 2026-12-06).** Wherever a design, prompt or doc
+uses ARTEX as the *framework* that sidecar's agents pair with or report to,
+use an **MCP tool orchestrator** instead: an external orchestrator that lives
+outside this repo and reads what sidecar exports. The ARTEX mentions in the
+guardrails above and in the isolation checks stay as they are: they name the
+pentesting executor that remains out of scope.
+
 The `cairn-dispatcher` (which mounts `/var/run/docker.sock` to launch agent
 containers) stays **disabled**. Only `cairn-server` runs.
 
@@ -216,8 +223,8 @@ own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
   It changes no master-dataset row, origin, sampling or scoring math.
   `scripts/generate_umbrella_traces.py` generates and exports JSONL
   (`emomas.umbrella_trace/v1`: numbers and move names only, no scenario text or
-  ids beyond `global_id`). The export is a local file meant for an MCP
-  integration to read; that integration lives outside this repo. Design:
+  ids beyond `global_id`). The export is a local file meant for the external
+  MCP tool orchestrator (§0) to read. Design:
   `proposals/umbrella_guardrails/DESIGN.md`.
   *Check:* `python emomas/dataset/selftest_umbrella.py`.
 
