@@ -12,7 +12,10 @@ This module does NOT add a second difficulty field. It is a *policy over that
 field*: a scheduler that, given how the agent has been doing, picks which tier
 to draw next — wide zones first, then narrower zones with secrets and events as
 competence grows (and back down if it stalls). The chosen tier is handed to the
-card loader's `pick_card(queue, step, tier=...)`.
+card loader's `slot_queue(slot, cards, queues, tier=...)`, which filters the
+slot's draw pool to that tier; `pick_card(queue, next_draw(state_dir, slot))`
+then draws from it (emomas/character/cards.py; the draw is persisted per slot,
+there are no replays/laps).
 
 Why step-driven, not lap-driven (Addi, 2026-12-06): there is no lap 2, ever —
 one round is the same three people in the same order, and one step is two of

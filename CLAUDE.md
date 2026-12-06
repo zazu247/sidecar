@@ -189,7 +189,8 @@ own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
   the situation card's existing `tier` field (1 = wide zone; 2 = narrower +
   secret; 3 = narrow + secrets + events — `emomas/character/cards.py`), not a
   second field. `CurriculumScheduler` advances the tier handed to
-  `pick_card(queue, step, tier=…)` as competence grows (wins full credit,
+  `slot_queue(slot, cards, queues, tier=…)` (which filters the slot's draw pool;
+  `pick_card` then indexes it) as competence grows (wins full credit,
   near-misses half) and demotes on a stall, with hysteresis. It is **step-driven,
   never lap-driven** (there is no lap 2 — Addi, 2026-12-06): it accumulates
   per-match outcomes. It orders which scenarios are presented and changes no

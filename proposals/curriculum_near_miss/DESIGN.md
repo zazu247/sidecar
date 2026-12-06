@@ -52,11 +52,26 @@ secrets and events. This is a **policy over that field, not a second field**.
   round is the same three people in the same order, one step is two of them
   talking). The scheduler advances purely by accumulating per-match outcomes; it
   never relies on replaying or starting a lap.
-- Integration: hand `scheduler.select_tier()` to the card loader's
-  `pick_card(queue, step, tier=…)`. `result_from_command` turns a
+- Integration (situation cards PR, `emomas/character/cards.py`): pass
+  `scheduler.select_tier()` as `tier` to `slot_queue(slot, cards, queues,
+  tier=…)`, which filters the slot's draw pool to that tier;
+  `pick_card(queue, next_draw(state_dir, slot))` then draws (the draw is
+  persisted per slot, no replays). Wiring point is `run_card_schedule` in
+  `scripts/run_character_match.py`. `result_from_command` turns a
   `RewardAndScrapeCommand` into the `win`/`near_miss`/`fail` signal, so the same
   verifier outcome drives both harvesting and the curriculum. The scheduler is
   JSON-serialisable (`to_dict`/`from_dict`) for a pod to persist in its mem_bank.
+
+## 3. Interaction with points scoring
+
+Cards are scored as points, every side is `higher_is_better`, and `T_i` is the
+side's reservation, so `O_i = (A_i − T_i) / T_i`: a deal at the floor scores 0
+and better deals score above 0 (Addi, 2026-12-06). Both features are unit- and
+sign-agnostic — they read `O_i` through `compute_utility`, so nothing here
+changes for the points scheme. Consequences worth noting: a win needs `O_i > 0`
+(surplus above the reservation); a deal exactly at the floor (`O_i = 0`) is not
+a win and is mined as a near-miss (a zero-surplus hard negative); and the
+`|O_i|` walk-away sentinel (`A_i = 0` ⇒ `O_i = −1`) is still excluded.
 
 ## Checks
 `python emomas/dataset/selftest.py` (near-miss harvest, sampling cap, curriculum
