@@ -34,3 +34,13 @@ pentagi/
 
 # generated from slots.yaml by scripts/apply_slots.py
 docker-compose.slots.yml
+
+# tooling caches and editor/OS files
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
