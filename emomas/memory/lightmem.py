@@ -76,7 +76,7 @@ class PodMemory:
     def __init__(self, pod_id: str, *, owner: Optional[Dict[str, Any]] = None,
                  half_life: Optional[float] = 7 * 24 * 3600.0,
                  prune_below: float = 0.05,
-                 capacity: Optional[int] = 2000,
+                 capacity: Optional[int] = 10000,
                  reinforce: float = 0.5,
                  max_strength: float = 5.0,
                  dup_threshold: float = 0.95,
