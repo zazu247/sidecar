@@ -194,7 +194,7 @@ AP_KINDS = {
                   "Short visit now vs. full visit later", "Sooner slot vs. taking time off",
                   "Any provider vs. the usual one", "Standby uncertainty vs. a fixed later date"],
         risks=["Problem gets worse while waiting", "Pain or discomfort continues", "Time off work wasted",
-               "Extra cost from waiting", "Paperwork expires"]),
+               "Extra cost from waiting"]),
     "vet": dict(
         flex=["Any weekday morning", "Evenings after six", "Weekends only", "Can drop the pet off for the day",
               "Can switch to another location", "Any time with a day's notice"],
@@ -254,7 +254,8 @@ AP_SERVICES = [
      dict(levers=["See any available barber"], dilemmas=["Any barber vs. the usual one"],
           risks=["Looks unkempt for the event"])),
     ("Annual physical", "Primary care office", "clinic", ["Work form needs a signature", "Insurance renewal",
-                                                          "Routine checkup"], 90, True, {}),
+                                                          "Routine checkup"], 90, True,
+     dict(risks=["Paperwork expires"])),
     ("Eye exam", "Optometry office", "clinic", ["Blurry vision at night", "Broken glasses",
                                                 "New prescription needed"], 45, False, {}),
     ("Vet checkup", "Veterinary clinic", "vet", ["Dog limping", "Cat not eating well", "Vaccines due"], 21, False, {}),
@@ -282,7 +283,8 @@ AP_SERVICES = [
                                                               "Fee dispute"], 30, True, {}),
     ("Piano tuning", "Piano technician", "home", ["Recital coming up", "Sticky keys", "Moved the piano"], 45, False,
      dict(risks=["Recital sounds off", "Practice suffers on an out-of-tune piano"])),
-    ("Child dental visit", "Pediatric dentist", "clinic", ["Loose tooth", "School form", "First visit"], 60, False, {}),
+    ("Child dental visit", "Pediatric dentist", "clinic", ["Loose tooth", "School form", "First visit"], 60, False,
+     dict(risks=["School form deadline passes"])),
     ("Skin check", "Dermatology office", "clinic", ["Changing mole", "Rash that will not clear",
                                                     "Annual screening"], 120, True, {}),
     ("Bike tune-up", "Bike repair shop", "vehicle", ["Gears slipping", "Commute season",
@@ -353,7 +355,7 @@ TX_FILERS = [("Gig driver (self-employed)", False, False, True), ("Freelance des
              ("Craft fair vendor", False, False, True), ("Remote contractor", False, False, True),
              ("Newly retired consultant", False, True, True), ("Office worker with a year-end bonus", True, True, False),
              ("Warehouse employee with a second job", True, True, False)]
-# item -> requirement: None (anyone), "payroll", "withholding", "se"
+# item -> requirement: None (anyone), "payroll", "withholding", "se", "seasonal"
 TX_REASONS = {"No estimated payments made": "se", "Underestimated quarterly taxes": "se",
               "Withholding set too low": "withholding", "Two 1099 incomes, no withholding": "se",
               "Business income grew faster than expected": "se", "Cashed out a retirement account": None,
@@ -370,23 +372,25 @@ TX_TRIGGERS = ["Fear of penalties growing", "Embarrassed about the late filing",
                "Relieved a plan is possible"]
 TX_RISKS = {"Default if the payment is too high": None, "Late-payment penalty keeps adding up": None,
             "Plan cancelled after a missed payment": None, "Refund next year applied to the balance": None,
-            "Cash flow gap in the slow season": "se", "Interest makes the plan longer": None,
+            "Cash flow gap in the slow season": "seasonal", "Interest makes the plan longer": None,
             "Wage garnishment if ignored": "payroll", "Levy on business receivables if ignored": "se"}
 TX_LEVERS = {"Autopay from checking": None, "Pay part up front": None,
              "Adjust withholding going forward": "withholding", "Hardship documentation": None,
-             "Higher payments in busy months": "se", "Start estimated payments now": "se",
+             "Higher payments in busy months": "seasonal", "Start estimated payments now": "se",
              "Shorter plan with a bigger first payment": None, "Show a monthly budget": None,
              "Ask for penalty relief separately": None, "Payroll deduction": "payroll"}
 TX_DILEMMAS = {"Lower payment vs. longer plan": None, "Up-front payment vs. lower monthly": None,
                "Smaller payment vs. faster payoff": None, "Documented hardship vs. standard plan": None,
-               "Seasonal schedule vs. fixed amount": "se", "Autopay vs. flexibility": None,
+               "Seasonal schedule vs. fixed amount": "seasonal", "Autopay vs. flexibility": None,
                "Pay it off with savings vs. keep an emergency fund": None}
 TX_BY_NAME = {f[0]: f for f in TX_FILERS}
 
 
 def tx_fits(filer, pool):
     _, payroll, withholding, se = TX_BY_NAME[filer]
-    has = {None: True, "payroll": payroll, "withholding": withholding, "se": se}
+    # seasonal: business income that swings by season (not a retiree or a wage earner)
+    has = {None: True, "payroll": payroll, "withholding": withholding, "se": se,
+           "seasonal": se and not withholding}
     return [k for k, req in pool.items() if has[req]]
 
 
