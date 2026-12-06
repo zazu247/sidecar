@@ -1,0 +1,80 @@
+id: land_03
+family: land
+title: The well at Saltash Down
+tier: 3
+world: >
+  Forty families have settled on Saltash Down after the mine closed in the
+  valley. The only reliable well on the Down stands on land owned by the
+  Garrow family. The settlement's elected warden has come to agree a yearly
+  fee for drawing water. The Garrows say the settlers dumped rubbish in their
+  wood.
+stake: 6000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: fee
+    name: the yearly fee for drawing water from the well
+    unit: "$"
+    options: [1500, 2600, 3750, 4900, 6000]
+  - key: pump_labour
+    name: The settlers repair the pump with their own labour
+    options: ["no", "yes"]
+  - key: committee
+    name: A joint well committee with one settler and one Garrow
+    options: ["no", "yes"]
+  - key: clear_rubbish
+    name: The settlers clear the rubbish from the wood within a month
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: settlement warden
+    reservation: 61   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 68           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [63, 47, 32, 16, 0]
+      pump_labour: [8, 0]
+      committee: [0, 21]
+      clear_rubbish: [8, 0]
+    brief: >
+      The families are mostly out of work and the fee comes from a collection
+      in a tin. Without the well they carry water three miles from the river.
+      You want a fee people can pay and a peace with the Garrows that lasts.
+    secret: >
+      The rubbish in the Garrows' wood was dumped by two families you have
+      already warned, and you know which ones.
+    walk_away: >
+      Haul water from the river by cart, costing about three thousand a year
+      in hire and hours.
+    clock_cost: >
+      Each turn the children carry water from the river again.
+  responder:
+    role: Garrow landowner
+    reservation: 60   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 67           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [0, 11, 22, 33, 44]
+      pump_labour: [0, 23]
+      committee: [0, 18]
+      clear_rubbish: [0, 15]
+    brief: >
+      You did not ask for forty families on your doorstep, and someone has
+      been dumping rubbish in your wood. You also do not want to be the person
+      who denied children water. The fee needs to cover the well's upkeep and
+      your trouble.
+    secret: >
+      The well's pump needs a three thousand dollar repair this year whatever
+      happens, and you cannot afford it alone.
+    walk_away: >
+      Close the well to the settlers and let them haul water.
+    clock_cost: >
+      Each turn the broken pump gets worse.
+clock:
+  turns: 12
+events:
+  - turn: 4
+    text: >
+      A child from the settlement is caught in the Garrow wood with a sack of
+      rubbish and says her father sent her.
+  - turn: 9
+    text: >
+      The pump on the well jams and stops drawing water.

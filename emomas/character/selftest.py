@@ -687,11 +687,13 @@ def test_schedule():
     from character.character import read_slots
     got = list(schedule.matches())
     lap = [("node_c", "node_b"), ("node_b", "node_a"), ("node_a", "node_c")]
-    assert [(c, d) for _, c, d in got] == lap * 2, got
-    assert [r for r, _, _ in got] == [1, 1, 1, 2, 2, 2]
+    # Addi, 2026-12-06: one round = the same 3 in the same order; no lap 2
+    assert [(c, d) for _, c, d in got] == lap, got
+    assert [r for r, _, _ in got] == [1, 1, 1]
+    assert [r for r, _, _ in schedule.matches(laps=2)] == [1, 1, 1, 2, 2, 2]
     seen = {(c, d) for _, c, d in got}
     assert not any((d, c) in seen for c, d in seen), "a pair is played back the other way"
-    assert schedule.OPENER_ROLE == "creditor" and not schedule.SWAP_ROLES and schedule.LAPS == 2
+    assert schedule.OPENER_ROLE == "creditor" and not schedule.SWAP_ROLES and schedule.ROUNDS == 1
     assert schedule.parse_pairs("c-b,b-a,a-c") == lap
     # the opener (first-named, creditor) speaks turn 1
     mock = Mock()
@@ -716,10 +718,129 @@ def test_schedule():
     names = [f"{cast[c]}->{cast[d]}" for _, c, d in got]
     import yaml
     base = yaml.safe_load(open(os.path.join(_ROOT, "experiments", "presets", "base.yaml"), encoding="utf-8"))
-    assert schedule.parse_pairs(base["match"]["pairs"]) == lap and base["match"]["rounds"] == 2
+    assert schedule.parse_pairs(base["match"]["pairs"]) == lap and base["match"]["rounds"] == 1
     assert base["match"]["swap"] is False and base["slots"] == {s[-1]: cast[s] for s in cast}
-    ok("10 default schedule is the one-way CBACBA loop [C->B, B->A, A->C] x2, no swaps, opener = creditor "
-       f"speaks first; base preset matches; cast: {', '.join(names[:3])} x2")
+    ok("10 default schedule is one round of the one-way loop [C->B, B->A, A->C], no swaps, opener "
+       f"speaks first; base preset matches; cast: {', '.join(names[:3])}")
+
+
+# ---------------------------------------------------------------- 13
+def test_cards(root, theta):
+    """Situation cards: every card has a deal zone; a deal at the reservation
+    scores 0 like walking; moves parse; a round draws three different cards and
+    the next round draws new ones."""
+    sys.path.insert(0, os.path.join(_ROOT, "scripts"))
+    import run_character_match as rcm
+    from character import cards as cl
+    from character.card_match import parse_card_move, play_card_match
+    from character.character import read_slots
+    from models.bayesian_multiagent import BayesianTransitionModel
+    from verifier import Objective, Outcome, compute_reward
+    cards = cl.load_all()
+    assert len(cards) >= 30 and len({c.family for c in cards.values()}) >= 10
+    for c in cards.values():
+        assert c.zone(), c.id
+    # the old debt_001 shape (creditor <= 42 days vs debtor >= 129 days) is refused
+    bad = cl.parse_card(yaml_load(cards["debt_01"].path), cards["debt_01"].path)
+    bad.sides["opener"].reservation = bad.sides["responder"].reservation = 99
+    assert any("no deal zone" in x for x in cl.validate_card(bad))
+    bad2 = cl.parse_card(yaml_load(cards["debt_01"].path), cards["debt_01"].path)
+    bad2.world = "Disintermediate intuitive metrics. Develop such future participant glass. Third one."
+    assert any("filler" in x for x in cl.validate_card(bad2))
+    ok("13a 30+ cards in 10+ families all validate with a real deal zone; no-zone and filler cards are refused")
+
+    # utility: unchanged formula; T_i = reservation points, so a deal there is 0, like walking
+    c = cards["salvage_01"]
+    s = c.sides["opener"]
+    for achieved, want in ((s.reservation, 0.0), (s.aim, (s.aim - s.reservation) / s.reservation)):
+        obj = Objective("x", "node_a", c.family, "situation_cards", 0, s.target, s.direction, "points")
+        r, u = compute_reward(obj, Outcome("x", "node_a", True, achieved, 0.0))
+        assert abs(u - want) < 1e-9 and abs(r - want) < 1e-9, (achieved, u, want)
+    r, _ = compute_reward(obj, Outcome("x", "node_a", False, 0.0, 0.0))
+    assert r == 0.0
+    ok("13b O_i = (A_i - T_i)/T_i unchanged; at the reservation it is 0, the same as walking or timing out")
+
+    # moves
+    z = c.zone()[0]
+    line = "OFFER: " + c.describe(z)
+    assert parse_card_move(c, "We can live with this.\n" + line) == ("We can live with this.", "offer", z)
+    assert parse_card_move(c, "Fine.\n**ACCEPT**")[1] == "accept"
+    assert parse_card_move(c, "I'm done.\nWALK")[1] == "walk"
+    assert parse_card_move(c, "Hm.\nOFFER: crew_share=35%")[1] == "malformed"          # missing issues
+    assert parse_card_move(c, "Hm.\nOFFER: none")[1] == "none"
+    assert parse_card_move(c, "I want 35% and the hull.")[1] == "missing"
+    ok("13c a package offer must name every issue; ACCEPT, WALK and OFFER: none parse; prose never counts")
+
+    emb = FallbackEmbedder()
+
+    def sides():
+        out = []
+        for n in ("node_c", "node_b"):
+            ch = Character.for_slot(n, root)
+            out.append(Side(ch, BayesianTransitionModel(), Retriever.load(ch, emb), theta=theta, k=1))
+        return out
+
+    a, b = sides()
+    chat = ScriptChat(["I hear you, and I am angry about the wait.\n" + line, "Fine.\nACCEPT"])
+    res = play_card_match(c, a, b, chat, "cards-accept")
+    assert res["agreement"] and res["package"] == z and res["turns"] == 2
+    assert res["transcript"][0]["role"] == c.sides["opener"].role and res["transcript"][0]["node"] == "node_c"
+    for key in ("opener", "responder"):
+        sc = res["scores"][key]
+        assert sc["points"] == c.sides[key].score(z) and sc["points"] >= c.sides[key].reservation
+        assert sc["utility"] >= 0
+    seen = chat.users[1]
+    assert "(offers: " in seen and "OFFER:" not in seen.split("## The conversation so far")[1].split("\n\n")[0]
+    assert c.sides["responder"].secret in seen and c.sides["opener"].secret not in seen
+    assert "PROFESSIONAL" not in seen and "1-2 sentences" not in seen and "2 to 5 sentences" in seen
+    a, b = sides()
+    res = play_card_match(c, a, b, ScriptChat([line, "No.\nWALK"]), "cards-walk")
+    assert not res["agreement"] and res["walked_by"] == "responder"
+    assert all(s["reward"] == 0 for s in res["scores"].values())
+    ev = cards["salvage_02"]
+    a, b = sides()
+    chat = ScriptChat(["Talk.\nOFFER: none"] * ev.turns)
+    res = play_card_match(ev, a, b, chat, "cards-events")
+    assert res["turns"] == ev.turns and not res["agreement"]
+    t = ev.events[0]["turn"]
+    assert ev.events[0]["text"] in chat.users[t - 1] and ev.events[0]["text"] not in chat.users[t - 2]
+    ok("13d card match: the opener slot speaks first in the card's role; ACCEPT settles the package; each "
+       "side sees only its own secret; WALK and the card clock end with 0; events arrive at their turn")
+
+    # one round = three different cards; the next round draws new ones
+    out, draws = tempfile.mkdtemp(prefix="cardout_"), tempfile.mkdtemp(prefix="draws_")
+    mock = Mock()
+    try:
+        cast = read_slots(root)
+        kw = dict(quiet=True, draws_dir=draws, max_turns=2)
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        r1 = rcm.run_card_schedule(root, cast, schedule_pairs(), 1, False, cards, chat, emb,
+                                   theta, 1, False, out, "20990101_000000", **kw)
+        r2 = rcm.run_card_schedule(root, cast, schedule_pairs(), 1, False, cards, chat, emb,
+                                   theta, 1, False, out, "20990101_000001", **kw)
+        ids = [r["card"] for r in r1 + r2]
+        assert len(r1) == 3 and len(set(ids)) == 6, ids
+        assert [r["round"] for r in r1] == [1, 1, 1]
+        assert len([f for f in os.listdir(out) if f.endswith(".json")]) == 6
+        q = cl.slot_queue("node_c", cards)
+        assert r1[0]["card"] == q[0].id and r2[0]["card"] == q[1].id
+    finally:
+        mock.close()
+        for d in (out, draws):
+            shutil.rmtree(d, ignore_errors=True)
+    ok("13e a round plays three different cards from each opener's own queue; the next run's round "
+       "draws the next cards, never a replay")
+
+
+def yaml_load(path):
+    import yaml
+    with open(path, encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+def schedule_pairs():
+    from character import schedule
+    return schedule.PAIRINGS
 
 
 def test_unique_match_files():
@@ -866,6 +987,7 @@ def main():
         test_schedule()
         test_unique_match_files()
         test_inbox_and_feed()
+        test_cards(root, theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

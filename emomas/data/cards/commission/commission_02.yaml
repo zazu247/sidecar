@@ -1,0 +1,76 @@
+id: commission_02
+family: commission
+title: The rose window deadline
+tier: 2
+world: >
+  Saint Wenna's cathedral lost its rose window in a storm last winter. The
+  chapter has commissioned the glazier Osric Vane to make a new one, and the
+  fee is settled. The bishop wants the window in place for the jubilee mass.
+  Osric says good glass cannot be rushed, and the chapter says the jubilee
+  cannot be moved.
+stake: 40000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: weeks
+    name: weeks until the window must be installed
+    unit: weeks
+    options: [6, 10, 13, 16, 20]
+  - key: two_stages
+    name: The window is installed in two stages, the centre first
+    options: ["no", "yes"]
+  - key: glazier_mark
+    name: The glazier's mark is set into the lowest panel
+    options: ["no", "yes"]
+  - key: assistant
+    name: The chapter pays for an extra assistant to speed the leading
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: cathedral chapter dean
+    reservation: 55   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 70           # its best realistic outcome (shown to it, not scored)
+    points:
+      weeks: [55, 41, 28, 14, 0]
+      two_stages: [0, 29]
+      glazier_mark: [0, 0]
+      assistant: [16, 0]
+    brief: >
+      The jubilee mass is the bishop's great occasion, and he has told
+      everyone the window will be there. You care about the glass as well, and
+      you do not want a rushed window that cracks in ten years.
+    secret: >
+      The jubilee date is set by the chapter itself and could be moved by two
+      weeks if the bishop agreed.
+    walk_away: >
+      Board the window frame for the jubilee and hire a glazier from the
+      capital later at greater cost.
+    clock_cost: >
+      Each turn the bishop asks you again whether the window will be ready.
+  responder:
+    role: Osric Vane, the glazier
+    reservation: 54   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 68           # its best realistic outcome (shown to it, not scored)
+    points:
+      weeks: [0, 12, 23, 34, 46]
+      two_stages: [9, 0]
+      glazier_mark: [0, 23]
+      assistant: [0, 22]
+    brief: >
+      This is the largest window of your life and it will outlast you by five
+      hundred years. Hurrying the leading is how windows fail. You also have a
+      sick wife at home and need the work.
+    secret: >
+      You have already cut and painted more than half the glass, so the window
+      is further along than the chapter knows.
+    walk_away: >
+      Return the deposit and finish a smaller commission for a guildhall.
+    clock_cost: >
+      Each turn is a day of work you are not doing.
+clock:
+  turns: 10
+events:
+  - turn: 6
+    text: >
+      The bishop sends a note asking the dean to confirm the window for the
+      jubilee in today's letter to the archbishop.

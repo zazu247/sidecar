@@ -1,0 +1,11 @@
+# Which theme families each slot draws from, in order. A match draws its card
+# from the OPENER's queue (character/cards.py: slot_queue, pick_card), so the
+# three matches of a round see three different situations, and each new round
+# draws each slot's next card (the count is kept in mem_banks/<slot>/card_draws.json).
+# Families are matched to the slot's current character (slots.yaml): node_a = the
+# Fool, node_b = Hohenheim, node_c = Grace. A family sits in one queue only, so
+# two matches of a round never share a card. Draw order: tier 1 of every family,
+# then tier 2, then tier 3. Edit freely; run `python scripts/validate_cards.py` after.
+node_a: [salvage, commission, festival]
+node_b: [guild, inheritance, clinic, rescue]
+node_c: [treaty, land, debt]

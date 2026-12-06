@@ -1,0 +1,76 @@
+id: salvage_01
+family: salvage
+title: The Merrow Lass at the harbor mouth
+tier: 1
+world: >
+  The coaster Merrow Lass went down in the harbor mouth during the October
+  gale, and her hull now blocks half the channel. A four-person salvage crew
+  raised her cargo of copper wire over nine cold days. The harbor authority
+  holds the cargo in its shed until the salvage share is agreed. Fishing boats
+  have been queuing to get past the wreck for two weeks.
+stake: 60000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: crew_share
+    name: the salvage crew's share of the recovered cargo's value
+    unit: "%"
+    options: [20, 28, 35, 42, 50]
+  - key: upfront
+    name: The authority pays part of the share up front in cash and the rest after sale
+    options: ["no", "yes"]
+  - key: hull_contract
+    name: The crew gets the hull-removal contract as well
+    options: ["no", "yes"]
+  - key: gazette
+    name: A public notice in the harbor gazette crediting the crew by name
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: salvage crew skipper
+    reservation: 38   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 63           # its best realistic outcome (shown to it, not scored)
+    points:
+      crew_share: [0, 12, 24, 37, 49]
+      upfront: [0, 13]
+      hull_contract: [0, 26]
+      gazette: [0, 12]
+    brief: >
+      Your crew dived in water cold enough to stop a heart, and one of them
+      cracked two ribs on the third day. The boat is mortgaged and the winch
+      motor needs replacing before spring. A fair share is what keeps the crew
+      together for next year.
+    secret: >
+      A scrap dealer up the coast has already offered to buy the copper from
+      you for cash, but only if you can bring it to them within the month.
+    walk_away: >
+      Take the authority to the maritime court, which awards salvors about a
+      third but takes eight months and eats a tenth in fees.
+    clock_cost: >
+      Each turn without a deal is another day the crew is unpaid and drifting
+      toward other jobs.
+  responder:
+    role: harbor master
+    reservation: 45   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 93           # its best realistic outcome (shown to it, not scored)
+    points:
+      crew_share: [77, 58, 38, 19, 0]
+      upfront: [16, 0]
+      hull_contract: [7, 0]
+      gazette: [0, 0]
+    brief: >
+      The port lost its dredging budget this year, and the cargo's value is
+      the only money in sight to clear the rest of the wreck. The fishing
+      cooperative blames you for the blocked channel. You want the salvors
+      paid fairly but not so much that the hull stays where it is.
+    secret: >
+      The cargo's insurer has quietly told you it will cover the hull removal
+      itself if the salvage is settled before the end of the month.
+    walk_away: >
+      Let the court decide, keep the cargo locked in the shed for months, and
+      face the fishermen every morning meanwhile.
+    clock_cost: >
+      Each turn the channel stays half blocked and the cooperative's complaint
+      to the council grows louder.
+clock:
+  turns: 10

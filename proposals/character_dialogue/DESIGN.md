@@ -95,6 +95,10 @@ utterance's length and strips control characters.
 
 ## Schedule and roles: the one-way CBACBA loop (Addi's rule, 2026-12-05)
 
+> **v2 (2026-12-06):** matches now play situation cards with card-given roles
+> and one round per run, never a lap 2. See `proposals/situation_cards/DESIGN.md`.
+> The text below describes the debt benchmark path (`--source debt`).
+
 The debt scenario has a **creditor**, who wants fewer days to payment
 (`lower_is_better` against `creditor_target_days`), and a **debtor**, who wants
 more days (`higher_is_better` against `debtor_target_days`).

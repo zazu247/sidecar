@@ -15,7 +15,9 @@ from typing import Optional
 # Allowed negotiation benchmarks (EmoMAS data/*_scenarios.csv).
 DATASETS = ("debt", "healthcare", "disaster", "education",
             # everyday-task negotiations (proposals/everyday_domains/README.md)
-            "freelance_rate", "appointment_booking", "tax_payment_plan")
+            "freelance_rate", "appointment_booking", "tax_payment_plan",
+            # v2 character matches: situation cards scored in points (emomas/character/cards.py)
+            "situation_cards")
 UTILITY_DIRECTIONS = ("lower_is_better", "higher_is_better")
 
 

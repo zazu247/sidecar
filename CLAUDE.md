@@ -200,14 +200,28 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
 ---
 
 ## 6c. Character matches — `emomas/character/` (Stage 1, host)
-Design: `proposals/character_dialogue/DESIGN.md`. Two characters negotiate a
-debt scenario turn by turn (`scripts/run_character_match.py`; which slots meet
-in `emomas/character/schedule.py`).
-- **Schedule rule (Addi, 2026-12-05): the one-way CBACBA loop.** C→B, B→A,
-  A→C, two laps (6 matches), no role swaps, no doubling back. The first-named
-  slot opens and plays creditor. grace sits in node_c so the loop starts and
-  ends with her. This is the default of `schedule.py` and the base preset;
-  overrides (`--pairs/--rounds/--swap`) are for one-off runs only.
+Design: `proposals/character_dialogue/DESIGN.md` and (v2)
+`proposals/situation_cards/DESIGN.md`. Two characters negotiate a situation
+card turn by turn (`scripts/run_character_match.py`; which slots meet in
+`emomas/character/schedule.py`). The old debt CSV path stays behind
+`--source debt` for the paper benchmark.
+- **Schedule rule (Addi, 2026-12-05, restated 2026-12-06): the one-way loop,
+  one round, no lap 2 ever.** One round = C→B, B→A, A→C (3 matches); one step
+  = one match. More rounds are the same three in the same order on new cards,
+  never a replay. No role swaps, no doubling back. The first-named slot opens
+  and plays the card's opener side. grace sits in node_c so the loop starts
+  with her. This is the default of `schedule.py` and the base preset;
+  overrides (`--pairs/--rounds/--swap/--card`) are for one-off runs only.
+- **Situation cards** (`emomas/character/cards.py`, `card_match.py`,
+  `emomas/data/cards/<family>/<id>.yaml`): a world, a package of 2 to 5 issues,
+  and per side a private points table (best = 100), reservation (= `T_i`),
+  brief, secret, walk-away and clock cost; a guaranteed deal zone and a tier.
+  `A_i` = own points for the agreed package, so `O_i` and `R` are unchanged and
+  a deal at the reservation scores 0, like walking. Each match draws the
+  opener's next card from its own queue (`queues.yaml`; count in
+  `mem_banks/<slot>/card_draws.json`). Moves: `OFFER: key=option; ...`,
+  `OFFER: none`, `ACCEPT`, `WALK`. Characters may say anything (Addi).
+  *Check:* `python scripts/validate_cards.py`.
 - **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
   networks and keys. The character is swappable: `characters/<id>/character.md`
   (YAML front matter, schema `SCHEMA` in `character/character.py`, + persona
@@ -246,8 +260,8 @@ in `emomas/character/schedule.py`).
   that read enters its orchestrator context (`opp_high`/`opp_low`). Each side's
   orchestrator learns from its own discounted R.
 - Notes under `characters/*/notes/` are drafts for Addi to edit.
-- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models)
-  and `python scripts/characters.py validate`.
+- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models),
+  `python scripts/characters.py validate` and `python scripts/validate_cards.py`.
 - Stage 2 (two-way verifier relay between pods) was dropped by Addi on
   2026-12-05 and will not be built. Character matches stay on the host; the
   reward channel stays push-only (§3.6): pods receive rewards, never reply.

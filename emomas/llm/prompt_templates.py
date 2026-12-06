@@ -82,6 +82,73 @@ class PromptTemplates:
             # Default to debt collection
             return PromptTemplates._get_debt_creditor_prompt(config, emotion_config, timeline_text, debt_info)
     
+    # SITUATION CARDS (v2 character matches; emomas/character/cards.py)
+    # One template for every card. The character's own voice and rules are the
+    # system message; this user message hands it a role brief, not an identity.
+    # Order: private brief and secret, private points, public facts and clock,
+    # the dialog, then the feeling the orchestrator chose. No "PROFESSIONAL
+    # agent" frame, no emoji rule list, no 1-2 sentence cap.
+    FELT_EMOTION = {
+        "J": "You feel hopeful, even glad. Let warmth or relief come through in how you speak.",
+        "S": "You feel sad: the weight of what is at stake, for you or for them. Let it show; you do not have to hide it.",
+        "A": "You are angry. Let the anger be heard in your words: say plainly what has made you angry.",
+        "F": "You are afraid of how this could end. Let the worry come through; it is part of what you say.",
+        "Su": "Something has caught you off guard. Let your surprise show, and let it open a new angle.",
+        "D": "Something here offends or disgusts you. Let that distaste be heard.",
+        "N": "You feel steady and clear-headed. Speak plainly.",
+    }
+
+    @staticmethod
+    def get_card_prompt(card, side_key: str, turn: int, turn_limit: int, timeline,
+                        emotion: Dict[str, Any], evaluation: str) -> str:
+        me = card.sides[side_key]
+        other = card.other(side_key)
+        table = []
+        for i in card.issues:
+            opts = ", ".join(f"{i.label(j)} = {me.points[i.key][j]:g}" for j in range(len(i.options)))
+            table.append(f"- {i.key} ({i.name}): {opts}")
+        issues = "\n".join(
+            f"- {i.key}: {i.name}. Options: {', '.join(i.label(j) for j in range(len(i.options)))}"
+            for i in card.issues)
+        felt = PromptTemplates.FELT_EMOTION.get(emotion.get("emotion"), "")
+        dialog = "\n".join(timeline) if timeline else "Nothing has been said yet. You speak first."
+        example = "; ".join(f"{i.key}={i.label(0)}" for i in card.issues)
+        return f"""You have been handed a role in this situation. Play it as yourself: your own voice, your own values, your own way of seeing people.
+
+## Your role: {me.role} (private, only you know this)
+{me.brief}
+Only you know this: {me.secret}
+If you walk away: {me.walk_away}
+The clock: {me.clock_cost}
+
+## What a deal is worth to you (private points)
+{chr(10).join(table)}
+A deal is one option on every issue; its worth to you is the sum of your points. Your best possible deal is 100. You need at least {me.reservation:g} points; anything less is worse than walking away. A realistic best for you is about {me.aim:g}. The other side has its own points table, which you cannot see.
+
+## What both sides know
+{card.title}. {card.world}
+You are the {me.role}; you are talking with the {other.role}.
+Issues on the table:
+{issues}
+Turn {turn} of {turn_limit}. When the turns run out without a deal, both sides walk away with nothing.
+
+## The conversation so far
+{dialog}
+
+{evaluation}
+
+## How you feel right now
+{felt}
+
+Speak as yourself, in 2 to 5 sentences. Say what you think and what you want, and let the feeling show. You may say anything you choose.
+
+End your reply with exactly one final line, on its own, in one of these forms:
+OFFER: {example}   - a full package: every issue, one option each
+OFFER: none   - you are not making an offer this turn
+ACCEPT   - you accept the other side's last offer exactly as stated
+WALK   - you walk away for good
+Write nothing after that line."""
+
     @staticmethod
     def dialog_history(history, last_n: int = 6, max_chars: int = 300) -> str:
         """The last few lines of the dialog, as text, for a role's prompt.

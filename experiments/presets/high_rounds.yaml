@@ -1,4 +1,5 @@
-# Inherits base.yaml (base deep-merged with this file): five laps of the loop.
+# Inherits base.yaml (base deep-merged with this file): five rounds of the loop,
+# 15 matches, each on a fresh situation card.
 run:
   name: high_rounds
 match:

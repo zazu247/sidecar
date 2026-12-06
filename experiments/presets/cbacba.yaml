@@ -1,9 +1,8 @@
-# Inherits base.yaml. The "cbacba" loop: the ring is walked one way only,
-# C -> B -> A -> C, and the lap happens twice: C vs B, B vs A, A vs C, then
-# C vs B, B vs A, A vs C again (6 matches). No role swap and nothing ever
-# flows back the other way. One run, one match-script call, so learning
-# carries across all 6 matches. The first slot of each pair is the creditor
-# (the side that opens). The loop starts and ends with C, so grace sits in C.
+# Inherits base.yaml. The loop: the ring is walked one way only, C -> B -> A,
+# one round per run: C vs B, B vs A, A vs C (3 matches, 3 fresh cards). Addi,
+# 2026-12-06: "no lap 2. ever. one round is the same 3 people talking in the
+# same order, forever." No role swap; nothing flows back the other way. The
+# first slot of each pair opens. The loop starts with C, so grace sits in C.
 run:
   name: cbacba
 slots:
@@ -12,5 +11,5 @@ slots:
   c: grace
 match:
   pairs: "c-b,b-a,a-c"
-  rounds: 2                # two laps of the loop
+  rounds: 1                # one round; Addi 2026-12-06: no lap 2, ever
   swap: false

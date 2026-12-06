@@ -1,0 +1,80 @@
+id: inheritance_03
+family: inheritance
+title: The founder steps down
+tier: 3
+world: >
+  Marta Holm founded the Holm printing press forty years ago and has named her
+  grandson Pieter to take it over. She has agreed to retire, but not yet on
+  how long she stays on as a paid adviser. The press's biggest client, a
+  university, trusts Marta and not yet Pieter. The press's accounts are thin
+  this year.
+stake: 60000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: months
+    name: months Marta stays on as a paid adviser
+    unit: months
+    options: [3, 8, 14, 19, 24]
+  - key: emerita
+    name: Marta's title becomes founder emerita with a seat at client meetings
+    options: ["no", "yes"]
+  - key: cosign
+    name: Pieter signs the university renewal with Marta beside him
+    options: ["no", "yes"]
+  - key: salary_halves
+    name: Marta's salary halves after six months
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: Pieter, the heir
+    reservation: 60   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 60           # its best realistic outcome (shown to it, not scored)
+    points:
+      months: [53, 40, 26, 13, 0]
+      emerita: [13, 0]
+      cosign: [0, 15]
+      salary_halves: [0, 19]
+    brief: >
+      You want to lead the press, and every month Marta stays the staff will
+      look to her instead of you. You also know the university contract is the
+      press's lifeline and that she holds it. Her salary is a strain on the
+      thin accounts.
+    secret: >
+      You have already had a quiet lunch with the university's dean, who said
+      they would stay with the press if Marta introduces you properly.
+    walk_away: >
+      Decline the press and keep your job at the paper mill, ending the family
+      line.
+    clock_cost: >
+      Each turn without a deal the staff wonder who is really in charge.
+  responder:
+    role: Marta, the founder
+    reservation: 61   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 65           # its best realistic outcome (shown to it, not scored)
+    points:
+      months: [0, 10, 21, 32, 42]
+      emerita: [0, 15]
+      cosign: [0, 29]
+      salary_halves: [14, 0]
+    brief: >
+      The press is your life's work, and you are afraid of the empty days
+      after it. You also fear Pieter is not ready and the university will
+      leave. You want to be needed, not pensioned off.
+    secret: >
+      The university's contract is up for renewal in eleven months, and you
+      want to be there for that meeting above anything else.
+    walk_away: >
+      Sell the press to a rival printer who has offered to keep the name.
+    clock_cost: >
+      Each turn the rival printer's offer may be withdrawn.
+clock:
+  turns: 12
+events:
+  - turn: 4
+    text: >
+      The university's dean writes asking who will sign the next contract.
+  - turn: 9
+    text: >
+      The press foreman tells both of them the staff are worried and want an
+      answer by Friday.

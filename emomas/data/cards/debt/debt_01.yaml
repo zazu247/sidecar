@@ -1,0 +1,70 @@
+id: debt_01
+family: debt
+title: The bakery's flour bill
+tier: 1
+world: >
+  The Corner Loaf bakery owes its flour mill eighteen thousand dollars after a
+  winter when its oven broke twice. The mill has supplied the bakery for
+  eleven years. The bakery is busy again now that the oven is fixed. The
+  mill's own bank wants its overdue accounts settled this quarter.
+stake: 18000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: days
+    name: days until the bakery pays the bill in full
+    unit: days
+    options: [30, 52, 75, 98, 120]
+  - key: weekly
+    name: The bakery pays in weekly instalments rather than one sum
+    options: ["no", "yes"]
+  - key: waive_fee
+    name: The mill waives the late fee
+    options: ["no", "yes"]
+  - key: flour_commit
+    name: The bakery commits to buy all its flour from the mill for two years
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: mill's accounts manager
+    reservation: 42   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      days: [54, 40, 27, 14, 0]
+      weekly: [0, 15]
+      waive_fee: [9, 0]
+      flour_commit: [0, 22]
+    brief: >
+      The bakery has always paid, if slowly. Your bank is pressing you on
+      every overdue account. You want the money soon but you do not want to
+      lose an eleven-year customer or push them under.
+    secret: >
+      Your bank has told you privately that a payment plan signed this month
+      counts as settled for their review, whatever its length.
+    walk_away: >
+      Send the debt to a collection agency that takes a third and ends the
+      relationship.
+    clock_cost: >
+      Each turn the bank's review date comes closer.
+  responder:
+    role: baker and owner
+    reservation: 43   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 60           # its best realistic outcome (shown to it, not scored)
+    points:
+      days: [0, 12, 25, 38, 50]
+      weekly: [17, 0]
+      waive_fee: [0, 18]
+      flour_commit: [15, 0]
+    brief: >
+      The oven nearly ruined you and you are only now back on your feet. You
+      are ashamed of the debt and proud that you never missed a payment
+      before. Paying too fast would mean cutting your two staff's hours.
+    secret: >
+      A café in town has offered to buy bread wholesale every day from next
+      month, which would double your income.
+    walk_away: >
+      Let it go to collection and find another mill at higher prices.
+    clock_cost: >
+      Each turn you are away from the ovens is bread not baked.
+clock:
+  turns: 10

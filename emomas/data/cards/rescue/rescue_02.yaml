@@ -1,0 +1,74 @@
+id: rescue_02
+family: rescue
+title: The pump on Lantern Street
+tier: 2
+world: >
+  After the storm, the only working water pump on the east side stands on
+  Lantern Street. The school shelter holds two hundred people and the clinic
+  holds forty patients. Both need clean water, and the pump can only run for
+  sixteen hours a day before it overheats. The pump's hours must be divided
+  before nightfall.
+stake: 16000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: shelter_hours
+    name: hours of pump time per day for the school shelter, out of sixteen
+    unit: hours
+    options: [4, 6, 7, 8, 10]
+  - key: noon_review
+    name: The pump's hours are reviewed at noon tomorrow
+    options: ["no", "yes"]
+  - key: night_carry
+    name: Shelter volunteers carry water to the clinic in the night hours
+    options: ["no", "yes"]
+  - key: treat_first
+    name: The clinic treats shelter residents first if they fall ill
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: school shelter warden
+    reservation: 52   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 75           # its best realistic outcome (shown to it, not scored)
+    points:
+      shelter_hours: [0, 14, 28, 41, 55]
+      noon_review: [0, 17]
+      night_carry: [11, 0]
+      treat_first: [0, 17]
+    brief: >
+      Two hundred people need water to drink, wash and cook, and many are
+      children. Sickness spreads fast in a shelter without clean water. You
+      know the clinic's need is real too.
+    secret: >
+      The school has a rainwater cistern in the cellar that could cover a
+      third of the shelter's need for a few days.
+    walk_away: >
+      Send people to the river with buckets and boil what they bring.
+    clock_cost: >
+      Each turn more people in the shelter go without a wash or a hot meal.
+  responder:
+    role: clinic head nurse
+    reservation: 50   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      shelter_hours: [55, 41, 28, 14, 0]
+      noon_review: [0, 16]
+      night_carry: [0, 20]
+      treat_first: [9, 0]
+    brief: >
+      Forty patients, some after surgery, need clean water for wounds and
+      instruments. The clinic's need per person is far higher than the
+      shelter's. You are exhausted and afraid of losing someone.
+    secret: >
+      The clinic has a delivery of bottled water due tomorrow morning, if the
+      road is clear.
+    walk_away: >
+      Ration the last bottled water and close the clinic to new patients.
+    clock_cost: >
+      Each turn a patient's dressing goes unchanged.
+clock:
+  turns: 10
+events:
+  - turn: 5
+    text: >
+      A runner arrives saying the road from the west may open by morning.

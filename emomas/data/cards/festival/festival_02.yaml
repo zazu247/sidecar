@@ -1,0 +1,74 @@
+id: festival_02
+family: festival
+title: The takings at the harvest fair
+tier: 2
+world: >
+  The harvest fair in Brindle has hired a puppet theatre for its whole week.
+  The council provides the field, the stage and the lighting. The puppet
+  theatre keeps the takings, minus a share for the council. Last year the
+  share caused a quarrel that ended in shouting.
+stake: 20000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: council_share
+    name: the council's share of ticket takings
+    unit: "%"
+    options: [5, 11, 18, 24, 30]
+  - key: stall_fees
+    name: The council covers the theatre's stall fees
+    options: ["no", "yes"]
+  - key: poster
+    name: The theatre's name tops the fair poster
+    options: ["no", "yes"]
+  - key: review
+    name: The share is reviewed after the fair against the actual costs
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: fair committee treasurer
+    reservation: 56   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 91           # its best realistic outcome (shown to it, not scored)
+    points:
+      council_share: [0, 14, 29, 44, 58]
+      stall_fees: [9, 0]
+      poster: [0, 0]
+      review: [0, 33]
+    brief: >
+      The fair lost money last year and the committee blamed you. The stage
+      and lighting cost more than anyone remembers. You want the puppets back
+      but you need the share to cover the costs.
+    secret: >
+      A local brewer has offered to sponsor the stage this year, covering half
+      its cost.
+    walk_away: >
+      Hire a cheaper band and keep all the takings from a smaller crowd.
+    clock_cost: >
+      Each turn the fair's printed programme waits for the puppet theatre's
+      name.
+  responder:
+    role: puppet theatre owner
+    reservation: 58   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 81           # its best realistic outcome (shown to it, not scored)
+    points:
+      council_share: [39, 29, 20, 10, 0]
+      stall_fees: [0, 26]
+      poster: [0, 19]
+      review: [0, 16]
+    brief: >
+      Your theatre is three people and an old cart, and the fair is half your
+      year's income. Last year's quarrel hurt you. You want to come back but
+      you will not be squeezed again.
+    secret: >
+      You have already turned down another booking for that week, so you have
+      nowhere else to go.
+    walk_away: >
+      Play the village circuit that week for half the money.
+    clock_cost: >
+      Each turn the cart sits unpainted for the season.
+clock:
+  turns: 10
+events:
+  - turn: 6
+    text: >
+      Rain is forecast for the opening two days of the fair.

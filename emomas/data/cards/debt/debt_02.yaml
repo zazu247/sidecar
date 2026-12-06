@@ -1,0 +1,74 @@
+id: debt_02
+family: debt
+title: The printer's unpaid invoice
+tier: 2
+world: >
+  A small print shop owes a paper merchant twelve thousand dollars for a job
+  that its own client never paid for. The client, a theatre, went bankrupt in
+  the autumn. The print shop is honest but thin on cash. The paper merchant
+  has had three customers fail this year.
+stake: 12000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: days
+    name: days until the print shop pays in full
+    unit: days
+    options: [20, 38, 55, 72, 90]
+  - key: assign_claim
+    name: The print shop assigns its claim against the theatre to the merchant
+    options: ["no", "yes"]
+  - key: interest
+    name: Interest at a low rate on the unpaid balance
+    options: ["no", "yes"]
+  - key: first_refusal
+    name: The merchant gets first refusal on all the shop's paper orders for a year
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: paper merchant
+    reservation: 57   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 73           # its best realistic outcome (shown to it, not scored)
+    points:
+      days: [40, 30, 20, 10, 0]
+      assign_claim: [0, 20]
+      interest: [0, 17]
+      first_refusal: [0, 23]
+    brief: >
+      Three customers have failed you this year and you are tired of being the
+      last to be paid. You believe the printer is honest. You also have your
+      own suppliers waiting on you.
+    secret: >
+      You have credit insurance that would cover half the debt if the printer
+      failed, so you are less exposed than you sound.
+    walk_away: >
+      Take the printer to small claims court and wait months.
+    clock_cost: >
+      Each turn your own supplier's invoice ages.
+  responder:
+    role: print shop owner
+    reservation: 56   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 74           # its best realistic outcome (shown to it, not scored)
+    points:
+      days: [0, 11, 22, 34, 45]
+      assign_claim: [10, 0]
+      interest: [16, 0]
+      first_refusal: [0, 29]
+    brief: >
+      You were cheated by the theatre and now you are the one being chased.
+      You are angry about it and frightened. You can pay, but only if you are
+      given time to.
+    secret: >
+      The theatre's liquidator has written that creditors may get a third of
+      what they are owed, but not for a year.
+    walk_away: >
+      Let the merchant go to court and stop buying from them.
+    clock_cost: >
+      Each turn is time not spent finding new work.
+clock:
+  turns: 10
+events:
+  - turn: 6
+    text: >
+      A letter arrives from the theatre's liquidator saying a first payment to
+      creditors is likely in the spring.

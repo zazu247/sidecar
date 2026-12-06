@@ -1,0 +1,76 @@
+id: inheritance_02
+family: inheritance
+title: The orchard house buyout
+tier: 2
+world: >
+  The Penwick orchard house has been in the family for ninety years. It now
+  belongs to Aunt Rosa, who wants to move into town, and her nephew Daniel
+  wants to buy it and keep it in the family. A developer has been asking about
+  the land. Rosa raised Daniel for three years after his parents died.
+stake: 140000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: price
+    name: the price Daniel pays Rosa for the house
+    unit: "$"
+    options: [80000, 95000, 110000, 125000, 140000]
+  - key: cottage
+    name: Rosa keeps the right to live in the garden cottage for life
+    options: ["no", "yes"]
+  - key: monthly
+    name: Part of the price is paid as a monthly sum for ten years
+    options: ["no", "yes"]
+  - key: no_developer
+    name: The house can never be sold to a developer while Rosa lives
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: Daniel, the nephew
+    reservation: 50   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 71           # its best realistic outcome (shown to it, not scored)
+    points:
+      price: [66, 50, 33, 16, 0]
+      cottage: [13, 0]
+      monthly: [0, 21]
+      no_developer: [0, 0]
+    brief: >
+      You want the house because it is where you were safe as a child, and you
+      want your own children to grow up there. Your bank will lend only so
+      much. Paying market price would feel like buying your own family back.
+    secret: >
+      Your bank has in fact approved a loan up to one hundred and fifteen
+      thousand, more than you have let on.
+    walk_away: >
+      Let the house go to the developer and keep your savings.
+    clock_cost: >
+      Each turn your bank's approval moves closer to expiring at the month's
+      end.
+  responder:
+    role: Aunt Rosa
+    reservation: 47   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      price: [0, 14, 28, 42, 56]
+      cottage: [0, 17]
+      monthly: [8, 0]
+      no_developer: [0, 19]
+    brief: >
+      The house is the only thing you own, and the money has to keep you for
+      the rest of your life in town. You want Daniel to have it, but you are
+      afraid of being poor and old.
+    secret: >
+      Your doctor has told you that you will need a care home within a few
+      years, and care homes cost far more than you have saved.
+    walk_away: >
+      Sell to the developer, who has hinted at one hundred and thirty thousand
+      but would knock the house down.
+    clock_cost: >
+      Each turn the developer's interest might cool.
+clock:
+  turns: 10
+events:
+  - turn: 6
+    text: >
+      The developer leaves a letter in Rosa's box with a written offer of one
+      hundred and five thousand, valid for one week.

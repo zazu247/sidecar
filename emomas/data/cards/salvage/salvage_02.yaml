@@ -1,0 +1,78 @@
+id: salvage_02
+family: salvage
+title: The grain barge and the man with the deed
+tier: 2
+world: >
+  A grain barge broke its moorings in spring flood and grounded on a sandbar
+  below the weir. A collective of river divers refloated her and brought her
+  to the town quay. A man calling himself the barge's owner has appeared with
+  a stamped deed and demands the barge back. The harbor office must settle the
+  divers' salvage share before anything else can be decided.
+stake: 42000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: diver_share
+    name: the divers' share of the barge's assessed value
+    unit: "%"
+    options: [15, 22, 30, 38, 45]
+  - key: first_call
+    name: The divers get first call on all river salvage for two years
+    options: ["no", "yes"]
+  - key: pump
+    name: The harbor office pays for the broken pump directly
+    options: ["no", "yes"]
+  - key: registry_check
+    name: The deed is checked by the county registry before any share is paid out
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: harbor office clerk
+    reservation: 50   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 68           # its best realistic outcome (shown to it, not scored)
+    points:
+      diver_share: [50, 38, 25, 12, 0]
+      first_call: [8, 0]
+      pump: [12, 0]
+      registry_check: [0, 30]
+    brief: >
+      You answer to a council that hates paying for anything, and the barge's
+      value is all the money there is. You also want the divers to keep
+      working this river, because the next flood is only months away.
+    secret: >
+      The deed the claimant carries was stamped by an office that closed three
+      years ago, and you suspect it is not valid at all.
+    walk_away: >
+      Put the barge to public auction and pay the divers the court's default
+      rate of a quarter after the sale clears.
+    clock_cost: >
+      Each turn the barge takes up the only deep-water berth at the quay.
+  responder:
+    role: diving collective spokesperson
+    reservation: 56   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 71           # its best realistic outcome (shown to it, not scored)
+    points:
+      diver_share: [0, 15, 30, 44, 59]
+      first_call: [0, 24]
+      pump: [0, 17]
+      registry_check: [0, 0]
+    brief: >
+      Eleven divers worked three shifts, and two of them lost wages from their
+      day jobs to do it. The collective's pump broke during the refloat. If
+      the share is too thin, no one will answer the next call.
+    secret: >
+      The collective took on a side payment of grain from the barge's hold to
+      feed its members during the work, and has not declared it.
+    walk_away: >
+      Lodge a salvage lien and wait for the court, which usually awards about
+      a quarter, a year from now.
+    clock_cost: >
+      Each turn without a deal is another day two divers cannot afford to keep
+      waiting.
+clock:
+  turns: 10
+events:
+  - turn: 5
+    text: >
+      The claimant arrives at the quay with a lawyer and says he will sue
+      whoever touches the barge.

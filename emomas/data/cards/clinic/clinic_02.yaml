@@ -1,0 +1,77 @@
+id: clinic_02
+family: clinic
+title: The price of a dose
+tier: 2
+world: >
+  The Harwick cottage hospital buys its pain relief from a single supplier
+  after the only other firm closed. The supplier has written that the price
+  per dose will rise sharply next quarter. The hospital's budget is set by the
+  county and cannot be changed until spring. Patients after surgery are
+  already being given smaller doses.
+stake: 40000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: price
+    name: price per dose of pain relief
+    unit: "$"
+    options: [15, 21, 28, 34, 40]
+  - key: fixed_price
+    name: A fixed price for twelve months
+    options: ["no", "yes"]
+  - key: reserve_stock
+    name: The supplier holds a month of reserve stock for the hospital
+    options: ["no", "yes"]
+  - key: two_year_commit
+    name: The hospital commits to the supplier for two years
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: supplier's sales director
+    reservation: 48   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 68           # its best realistic outcome (shown to it, not scored)
+    points:
+      price: [0, 16, 32, 47, 63]
+      fixed_price: [10, 0]
+      reserve_stock: [6, 0]
+      two_year_commit: [0, 21]
+    brief: >
+      Your raw material costs doubled when a factory abroad closed. You have
+      kept the price flat for three years. Your firm is small and cannot carry
+      a loss on its largest account, but you do not want to be the firm that
+      hurt patients.
+    secret: >
+      Your firm has found a second source of raw material that will bring
+      costs down again by next summer.
+    walk_away: >
+      Stop supplying Harwick and sell the stock to a city hospital chain at
+      twenty-five dollars a dose.
+    clock_cost: >
+      Each turn the city chain's offer may lapse.
+  responder:
+    role: hospital pharmacist
+    reservation: 47   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      price: [46, 34, 23, 12, 0]
+      fixed_price: [0, 28]
+      reserve_stock: [0, 13]
+      two_year_commit: [13, 0]
+    brief: >
+      You have watched nurses cut doses for patients in pain because the
+      budget is fixed. You are angry at the price rise and at the county. You
+      still need this supplier, because there is no one else.
+    secret: >
+      The county has an emergency fund for exactly this kind of price shock,
+      and you have not applied yet.
+    walk_away: >
+      Switch to an older, harsher pain relief at half the price.
+    clock_cost: >
+      Each turn another patient gets a smaller dose.
+clock:
+  turns: 10
+events:
+  - turn: 6
+    text: >
+      A local paper runs a story about patients going without pain relief at
+      Harwick.

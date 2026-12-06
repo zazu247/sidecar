@@ -13,10 +13,11 @@ slots:                     # which character sits in which slot for this run
   c: grace                 # the CBACBA loop starts and ends with C
 
 match:
-  # One-way CBACBA loop (Addi's rule): C->B, B->A, A->C; the first-named slot
-  # opens and plays creditor. "rounds" = laps of the whole loop.
+  # One-way loop (Addi's rule): C->B, B->A, A->C; the first-named slot opens.
+  # "rounds" = rounds of the loop; each match draws a fresh situation card from
+  # the opener's own queue (emomas/data/cards/queues.yaml), so no round replays.
   pairs: "c-b,b-a,a-c"
-  rounds: 2
+  rounds: 1
   swap: false              # true would replay each pair with roles reversed (breaks the rule)
   scenarios: 1
   max_turns: 8
