@@ -977,6 +977,72 @@ def test_inbox_and_feed():
        "reply; the live feed carries every turn, result, message and reply; listen.py renders them")
 
 
+def test_state_persists_across_rounds(root):
+    """Everything a character learns survives save -> new process -> load: the
+    calibrated scorer and its CPU student (teacher buffer included), Q-tables of
+    both gap bucketings, and calibration state while that switch is off."""
+    from models import coherence_distiller as cd
+    from models import q_state
+    from models.bayesian_multiagent import BayesianTransitionModel as Model
+    ch = Character.for_node("node_a", root)
+    p = os.path.join(ch.mem_bank, "emotion_model.json")
+    if os.path.exists(p):
+        os.remove(p)
+    two, four = q_state.LearningConfig(), q_state.LearningConfig(gap_tiers=4)
+
+    m = Model(learning=two, calibrated_scoring=True)
+    k2 = q_state.state_key("N", "A", "early", True)
+    m.online_rl_agent.table.q[k2] = np.arange(7, dtype=float)
+    names = list(m.scorer.weights)
+    m.scorer.weights = {n: float(i + 1) for i, n in enumerate(names)}
+    m.scorer._normalize()
+    rng = np.random.default_rng(1)
+    for _ in range(10):        # fewer than min_samples: only a persisted buffer can ever warm it
+        m.scorer.student.record_teacher(rng.random(cd.FEATURE_DIM), rng.random((7, 3)) + 0.1)
+    want_w = dict(m.scorer.weights)
+    ch.save_emotion_model(m)
+
+    m2 = Model(learning=two, calibrated_scoring=True)
+    assert ch.load_emotion_model(m2)
+    assert all(abs(m2.scorer.weights[n] - want_w[n]) < 1e-9 for n in names), m2.scorer.weights
+    assert len(m2.scorer.student.teacher_x) == 10 and len(m2.scorer.student.teacher_y) == 10
+    assert np.allclose(m2.online_rl_agent.table.q[k2], np.arange(7))
+    for _ in range(6):         # the resumed buffer reaches min_samples and the student warms up
+        m2.scorer.student.record_teacher(rng.random(cd.FEATURE_DIM), rng.random((7, 3)) + 0.1)
+    assert m2.scorer.student.is_warm
+    ch.save_emotion_model(m2)
+    ok("14a calibrated scorer weights and the CPU student (teacher buffer, Adam) resume across matches")
+
+    off = Model(learning=two, calibrated_scoring=False)
+    assert ch.load_emotion_model(off)
+    ch.save_emotion_model(off)                      # a run with the switch off ...
+    on = Model(learning=two, calibrated_scoring=True)
+    ch.load_emotion_model(on)                       # ... keeps calibration for the next run with it on
+    assert on.scorer.student.is_warm and len(on.scorer.student.teacher_x) == 16
+    assert all(abs(on.scorer.weights[n] - want_w[n]) < 1e-9 for n in names)
+    ok("14b a run with calibrated scoring off carries its saved state unchanged")
+
+    m4 = Model(learning=four)
+    ch.load_emotion_model(m4)
+    assert k2 not in m4.online_rl_agent.table.q, "2-tier keys leaked into the 4-tier table"
+    k4 = q_state.state_key("N", "A", "early", True, "near_win")
+    m4.online_rl_agent.table.q[k4] = np.ones(7)
+    ch.save_emotion_model(m4)
+    back2 = Model(learning=two)
+    ch.load_emotion_model(back2)
+    assert np.allclose(back2.online_rl_agent.table.q[k2], np.arange(7)), "2-tier Q lost on a tier switch"
+    assert k4 not in back2.online_rl_agent.table.q
+    ch.save_emotion_model(back2)
+    back4 = Model(learning=four)
+    ch.load_emotion_model(back4)
+    assert np.allclose(back4.online_rl_agent.table.q[k4], np.ones(7)), "4-tier Q lost on a tier switch"
+    ok("14c switching gap tiers parks the other Q-table and resumes it when switched back")
+
+    base = yaml_load(os.path.join(_ROOT, "experiments", "presets", "base.yaml"))
+    assert base["run"]["reset_at_start"] is False, "base preset archives character state at run start"
+    ok("14d the base preset keeps character state across runs (reset_at_start: false)")
+
+
 def main():
     root = _tmp_root()
     try:
@@ -996,6 +1062,7 @@ def main():
         test_unique_match_files()
         test_inbox_and_feed()
         test_cards(root, theta_synth)
+        test_state_persists_across_rounds(root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

@@ -38,7 +38,7 @@ match:
 | `match.scenarios` | debt path only (`--source debt`): number of debt scenarios per match |
 | `match.max_turns` | turns per match on the debt path; situation cards use their own clock (8 to 14 turns) |
 | `match.k` | notes retrieved per turn; **`0` turns retrieval off** |
-| `run.reset_at_start` | `true`: move each seated character's `emotion_model.json` and `wins.jsonl` to `mem_banks/_archive/<run_id>/<slot>/<character>/` and rebuild its RAG index. `false`: keep state, so learning also carries across runs |
+| `run.reset_at_start` | Default `false`: keep state, so learning carries across rounds and runs. `true` (one-off fresh starts only): move each seated character's `emotion_model.json` and `wins.jsonl` to `mem_banks/_archive/<run_id>/<slot>/<character>/` and rebuild its RAG index |
 | `run.seed` | best effort: sets `PYTHONHASHSEED` (and `--seed` if the match script ever accepts it) |
 | `learning.step_reward` | `true`: per-turn Q-learning reward for closing the offer gap (potential-based, `Φ = −gap/|target|`) minus `manip_penalty` × that line's manipulation posterior. Off = the paper's terminal-only reward |
 | `learning.step_weight` / `learning.manip_penalty` | scale of the gap term (default 1.0) / cost per unit of line manipulation (default 0.5) |
