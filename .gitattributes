@@ -1,0 +1,25 @@
+# Normalise line endings: text is stored with LF in the repository and checked
+# out with the platform's native endings only where a tool needs them.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Binary assets.
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.gguf binary
+
+# Generated code: hide from diffs and language statistics.
+emomas/ring/ring_pb2.py linguist-generated=true -diff
+cairn/cairn/uv.lock     linguist-generated=true
+
+# Data files are kept byte-for-byte as generated (CRLF from Python's csv
+# module and the Windows fitting run); do not convert them.
+*.csv   -text
+*.jsonl -text
+emomas/character/manipulation_theta.json -text
