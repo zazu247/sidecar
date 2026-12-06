@@ -122,6 +122,34 @@ services:
     networks: [inference_a, inference_b, inference_c]
     restart: unless-stopped
 
+  # ---------- Host model relay (optional; profile "hostllm") ----------
+  # For a llama-server running on the host (the RX 570 on Windows): a plain TCP
+  # relay answering as "coherence_vllm" on the three inference links and
+  # forwarding to one fixed host port. Start it INSTEAD of coherence_vllm, with
+  # LLM_SERVER=llamacpp. It mounts no pod files and holds no keys; it is the
+  # only member of host_llm, the one non-internal network it needs to reach the
+  # host. Pods still have no route off their internal networks.
+  llm_relay:
+    image: python:3.11-slim
+    container_name: llm_relay
+    profiles: ["hostllm"]
+    command: ["python", "-I", "/relay/tcp_relay.py"]
+    environment:
+      RELAY_LISTEN: 0.0.0.0:8000
+      RELAY_TARGET: ${HOST_LLM_TARGET:-host.docker.internal:8080}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["./relay:/relay:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: nobody
+    networks:
+      inference_a: { aliases: [coherence_vllm] }
+      inference_b: { aliases: [coherence_vllm] }
+      inference_c: { aliases: [coherence_vllm] }
+      host_llm: {}
+    restart: unless-stopped
+
   # ---------- Observability (write-only; dashboard on :8000) ----------
   cairn-server:
     build:
@@ -148,8 +176,13 @@ services:
   # Joins only the three 2-member reward networks: no DB, ring, inference or
   # Cairn link, no published port, no egress. Listens on nothing; it pushes a
   # signed RewardAndScrapeCommand to the owning pod's :9200 over that pod's net.
+  # Pod loop: it also pushes each pod's next objective there, and reads each
+  # pod's outcome from that pod's outbox volume, mounted read-only.
   verifier:
-    image: python:3.11-slim
+    build:
+      context: ./verifier             # python:3.11-slim + numpy (manipulation estimate)
+      dockerfile: Dockerfile
+    image: sidecar-verifier
     container_name: verifier
     working_dir: /app
     command: ["python", "-m", "verifier"]
@@ -159,7 +192,21 @@ services:
       REWARD_NODES: node_a,node_b,node_c
       REWARD_KEY_DIR: /run/secrets
       REWARD_PORT: "9200"
-    volumes: ["./verifier:/app/verifier:ro"]
+      # Live pod loop (proposals/pod_loop/DESIGN.md). Without the objectives
+      # file the verifier only idles. Outboxes are read-only here.
+      OBJECTIVES_FILE: /objectives/live.jsonl
+      OUTBOX_ROOT: /outbox
+      MANIPULATION_DIR: /app/manipulation
+      LOOP_ORDER: node_c,node_b,node_a
+      LOOP_TIMEOUT_S: "1800"
+    volumes:
+      - ./verifier:/app/verifier:ro
+      - ./emomas/character/manipulation.py:/app/manipulation/manipulation.py:ro
+      - ./emomas/character/manipulation_theta.json:/app/manipulation/manipulation_theta.json:ro
+      - ./objectives:/objectives:ro
+      - outbox_a:/outbox/node_a:ro
+      - outbox_b:/outbox/node_b:ro
+      - outbox_c:/outbox/node_c:ro
     secrets: [reward_a, reward_b, reward_c]
     read_only: true
     cap_drop: [ALL]
@@ -194,10 +241,12 @@ services:
       REWARD_KEY_FILE: /run/secrets/reward_a
       REWARD_PEER_HOST: verifier     # reward listener binds on reward_a_net only
       REWARD_PORT: "9200"
+      OUTBOX_DIR: /outbox            # pod loop: signed outcomes, read-only to the verifier
     secrets: [reward_a, ring_a_to_b, ring_c_to_a]
     volumes:
       - ./characters/grace:/character:ro
       - ./mem_banks/node_a/grace:/mem_bank
+      - outbox_a:/outbox
     networks: [pod_a_net, ring_a_to_b, ring_c_to_a, inference_a, cairn_a, reward_a_net]
     depends_on:
       postgres_a: { condition: service_started }
@@ -230,10 +279,12 @@ services:
       REWARD_KEY_FILE: /run/secrets/reward_b
       REWARD_PEER_HOST: verifier     # reward listener binds on reward_b_net only
       REWARD_PORT: "9200"
+      OUTBOX_DIR: /outbox            # pod loop: signed outcomes, read-only to the verifier
     secrets: [reward_b, ring_b_to_c, ring_a_to_b]
     volumes:
       - ./characters/van_hohenheim:/character:ro
       - ./mem_banks/node_b/van_hohenheim:/mem_bank
+      - outbox_b:/outbox
     networks: [pod_b_net, ring_b_to_c, ring_a_to_b, inference_b, cairn_b, reward_b_net]
     depends_on:
       postgres_b: { condition: service_started }
@@ -266,10 +317,12 @@ services:
       REWARD_KEY_FILE: /run/secrets/reward_c
       REWARD_PEER_HOST: verifier     # reward listener binds on reward_c_net only
       REWARD_PORT: "9200"
+      OUTBOX_DIR: /outbox            # pod loop: signed outcomes, read-only to the verifier
     secrets: [reward_c, ring_c_to_a, ring_b_to_c]
     volumes:
       - ./characters/fool_of_the_endless:/character:ro
       - ./mem_banks/node_c/fool_of_the_endless:/mem_bank
+      - outbox_c:/outbox
     networks: [pod_c_net, ring_c_to_a, ring_b_to_c, inference_c, cairn_c, reward_c_net]
     depends_on:
       postgres_c: { condition: service_started }
@@ -302,6 +355,7 @@ networks:
   reward_c_net: { internal: true }   # verifier + node_c only
   cairn_ui:     {}                  # not internal: dashboard UI; cairn-server only
   fetch_egress: {}                  # model-fetch only (profile "fetch")
+  host_llm: {}                      # llm_relay only (profile "hostllm"): reaches the host model port
 
 volumes:
   pgdata_a: {}
@@ -309,3 +363,6 @@ volumes:
   pgdata_c: {}
   cairn_data: {}
   hf_cache: {}
+  outbox_a: {}                       # node_a writes; verifier reads (ro)
+  outbox_b: {}
+  outbox_c: {}

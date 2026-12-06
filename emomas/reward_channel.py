@@ -7,7 +7,14 @@ this pod's own `reward_<x>_net`. The listener accepts it only if:
   2. the frame and the command are addressed to THIS node,
   3. the timestamp is within `max_skew_ms` of local time,
   4. the nonce has not been seen inside that window.
-Only then is `sink(cmd)` called (pod_entry.reward_sink -> local harvest).
+Only then is the sink for the frame's `kind` called:
+  - "reward" (or no kind, the original frame): `sink(cmd)`, i.e.
+    pod_entry.reward_sink -> local harvest;
+  - "objective": `objective_sink(cmd)`, the pod loop taking its next
+    negotiation objective (proposals/pod_loop/DESIGN.md).
+`kind` is inside the MAC, so a reward cannot be replayed as an objective.
+The channel stays push-only: the pod's reply is only {"ok", "reason"}; outcomes
+leave the pod through its outbox volume (emomas/outbox.py), never this socket.
 
 Wire: 4-byte big-endian length + JSON body; one JSON reply {"ok", "reason"}.
 Standard library only, so the verifier side (verifier/net_dispatch.py) can
@@ -70,9 +77,21 @@ class NonceCache:
             return True
 
 
+KINDS = ("reward", "objective")
+
+
 def verify_frame(raw: bytes, key: bytes, node_id: str, nonces: NonceCache,
                  max_skew_ms: int, now_ms: Optional[int] = None) -> dict:
-    """Return the command dict, or raise RewardRejected."""
+    """Return the command dict of a reward frame, or raise RewardRejected."""
+    kind, cmd = verify_frame_kind(raw, key, node_id, nonces, max_skew_ms, now_ms)
+    if kind != "reward":
+        raise RewardRejected("unexpected kind")
+    return cmd
+
+
+def verify_frame_kind(raw: bytes, key: bytes, node_id: str, nonces: NonceCache,
+                      max_skew_ms: int, now_ms: Optional[int] = None):
+    """Return (kind, command dict), or raise RewardRejected."""
     if len(raw) > MAX_FRAME:
         raise RewardRejected("frame too large")
     try:
@@ -92,7 +111,10 @@ def verify_frame(raw: bytes, key: bytes, node_id: str, nonces: NonceCache,
         raise RewardRejected("stale timestamp")
     if not nonces.add_if_new(nonce, now_ms):
         raise RewardRejected("replayed nonce")
-    return cmd
+    kind = body.get("kind", "reward")
+    if kind not in KINDS:
+        raise RewardRejected("unknown kind")
+    return kind, cmd
 
 
 def read_frame(sock: socket.socket) -> bytes:
@@ -140,8 +162,10 @@ class RewardListener:
     """Threaded TCP listener; one verified command per connection."""
 
     def __init__(self, node_id: str, key: bytes, sink: Callable, host: str,
-                 port: int = DEFAULT_PORT, max_skew_ms: int = 30_000, log=print):
+                 port: int = DEFAULT_PORT, max_skew_ms: int = 30_000, log=print,
+                 objective_sink: Optional[Callable] = None):
         self.node_id, self.key, self.sink = node_id, key, sink
+        self.sinks = {"reward": sink, "objective": objective_sink}
         self.max_skew_ms = max_skew_ms
         self.nonces = NonceCache(max_skew_ms)
         self.log = log
@@ -161,8 +185,11 @@ class RewardListener:
 
     def _serve_one(self, sock: socket.socket) -> None:
         try:
-            cmd = verify_frame(read_frame(sock), self.key, self.node_id,
-                               self.nonces, self.max_skew_ms)
+            kind, cmd = verify_frame_kind(read_frame(sock), self.key, self.node_id,
+                                          self.nonces, self.max_skew_ms)
+            sink = self.sinks.get(kind)
+            if sink is None:
+                raise RewardRejected(f"no {kind} sink")
         except RewardRejected as e:
             reason = str(e)
             self.rejected[reason] = self.rejected.get(reason, 0) + 1
@@ -172,10 +199,14 @@ class RewardListener:
         except OSError:
             return
         try:
-            status = self.sink(types.SimpleNamespace(**cmd))
+            status = sink(types.SimpleNamespace(**cmd))
         except Exception as e:           # the frame was valid; the local harvest failed
             self.log(f"[reward] {self.node_id}: sink error {e}")
             _reply(sock, False, f"sink error: {type(e).__name__}")
+            return
+        if isinstance(status, dict) and status.get("ok") is False:   # sink refused (e.g. busy)
+            self.log(f"[reward] {self.node_id}: {kind} refused: {status.get('reason')}")
+            _reply(sock, False, str(status.get("reason", "refused")))
             return
         self.accepted += 1
         reason = (status or {}).get("reason", "harvested") if isinstance(status, dict) else "ok"
@@ -198,7 +229,8 @@ def _reply(sock, ok: bool, reason: str) -> None:
         pass
 
 
-def from_env(sink: Callable, log=print) -> Optional[RewardListener]:
+def from_env(sink: Callable, log=print,
+             objective_sink: Optional[Callable] = None) -> Optional[RewardListener]:
     """Build the pod's listener from REWARD_* env vars; None if not configured."""
     key_file = os.environ.get("REWARD_KEY_FILE", "")
     if not key_file or not os.path.exists(key_file):
@@ -209,4 +241,5 @@ def from_env(sink: Callable, log=print) -> Optional[RewardListener]:
         os.environ.get("REWARD_PEER_HOST", "verifier"))
     return RewardListener(node_id, load_key(key_file), sink, host,
                           int(os.environ.get("REWARD_PORT", str(DEFAULT_PORT))),
-                          int(os.environ.get("REWARD_MAX_SKEW_MS", "30000")), log)
+                          int(os.environ.get("REWARD_MAX_SKEW_MS", "30000")), log,
+                          objective_sink=objective_sink)

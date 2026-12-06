@@ -26,7 +26,9 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch \
 COPY . /app
 
 # Non-root runtime.
-RUN useradd -m pod && chown -R pod /app
+# /outbox: the pod loop's outcome files. Created here, owned by pod, so the
+# named volume mounted over it starts out writable by the pod.
+RUN useradd -m pod && chown -R pod /app && mkdir -p /outbox && chown pod /outbox
 USER pod
 
 # Entry: seam check (Phase 2) then the vector-ring daemon (Phase 3).

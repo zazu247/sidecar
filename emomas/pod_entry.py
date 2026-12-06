@@ -17,6 +17,10 @@ seeds the 4 benchmarks if its table is empty. `reward_sink()` harvests only from
 this node's dataset and only once per objective. In process it is this node's
 entry in the verifier's dispatch map; in the container, `start_reward_listener`
 serves it over the pod's own reward network (reward_channel.py).
+
+Pod loop (proposals/pod_loop/DESIGN.md): with OUTBOX_DIR set, the same listener
+also takes pushed objectives; pod_loop.PodLoop negotiates each one locally and
+leaves the outcome in /outbox for the verifier to read.
 """
 
 import os
@@ -140,10 +144,20 @@ def start_reward_listener(node_id: str, loader):
     if loader is None:
         print(f"[reward] {node_id}: no dataset; reward listener disabled", flush=True)
         return None
+    log = lambda m: print(m, flush=True)  # noqa: E731
+    harvest = reward_sink(loader, node_id)
+    loop = None
+    try:                            # pod negotiation loop (proposals/pod_loop/DESIGN.md)
+        import pod_loop
+        loop = pod_loop.from_env(node_id, loader, harvest, log=log)
+    except Exception as e:          # the reward path still works without it
+        print(f"[loop] {node_id}: pod loop unavailable: {e}", flush=True)
     try:
         import reward_channel
-        listener = reward_channel.from_env(reward_sink(loader, node_id),
-                                           log=lambda m: print(m, flush=True))
+        listener = reward_channel.from_env(loop.on_reward if loop else harvest, log=log,
+                                           objective_sink=loop.on_objective if loop else None)
+        if listener and loop:
+            loop.start()
         return listener.start() if listener else None
     except Exception as e:          # stay inspectable; the verifier sees a failed delivery
         print(f"[reward] {node_id}: listener unavailable: {e}", flush=True)

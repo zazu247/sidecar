@@ -146,7 +146,10 @@ def detect_emotion(chat, text: str, scenario_type: str) -> str:
 
 def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str,
                scenario_type: str = "debt", max_turns: int = 8,
-               on_turn: Optional[Callable[[Dict], None]] = None) -> Dict:
+               on_turn: Optional[Callable[[Dict], None]] = None, score: bool = True) -> Dict:
+    """score=False (the pod loop): no in-process scoring and no learning here;
+    the external verifier scores the transcript and each side learns when its
+    reward arrives (emomas/pod_loop.py)."""
     creditor.start("creditor", float(scenario["seller"]["target_price"]), "lower_is_better")
     debtor.start("debtor", float(scenario["buyer"]["target_price"]), "higher_is_better")
     meta = scenario.get("metadata", {})
@@ -242,9 +245,10 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
               "agreement": agreed is not None, "agreed": agreed, "turns": len(history),
               "moves": moves,
               "seconds": round(time.time() - t0, 1), "transcript": history}
-    result["scores"] = verifier_score(result, creditor, debtor)
-    for side in (creditor, debtor):
-        learn(side, result)
+    if score:
+        result["scores"] = verifier_score(result, creditor, debtor)
+        for side in (creditor, debtor):
+            learn(side, result)
     return result
 
 

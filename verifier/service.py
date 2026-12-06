@@ -52,6 +52,20 @@ class ObjectiveVerifier:
         self._active[obj.objective_id] = obj
         return obj
 
+    def requeue(self, objective_id: str) -> None:
+        """Put an active objective back at the head of its owner's queue (its
+        delivery to the pod failed)."""
+        obj = self._active.pop(objective_id)
+        self._queues[obj.node_id].appendleft(obj)
+
+    def abandon(self, objective_id: str) -> Optional[Objective]:
+        """Drop an active objective with no reward (no outcome came in time). A
+        late outcome for it is then refused as not active."""
+        return self._active.pop(objective_id, None)
+
+    def active(self, objective_id: str) -> Optional[Objective]:
+        return self._active.get(objective_id)
+
     def pending(self, node_id: str) -> int:
         self._require_known(node_id)
         return len(self._queues[node_id])
@@ -83,7 +97,11 @@ class ObjectiveVerifier:
             next_objective_id=nxt,
             note="negotiation outcome; unicast to owner only",
         )
-        self._emit(cmd)                 # unicast: owner only
+        try:
+            self._emit(cmd)             # unicast: owner only
+        except Exception as e:          # scored but undelivered: hand the command
+            e.cmd = cmd                 # to the caller so it can retry the push
+            raise
         return cmd
 
     # ---- internals ----

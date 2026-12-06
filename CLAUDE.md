@@ -109,6 +109,15 @@ set**, and their **own private scenario/objective queue**.
      its upstream peer (`RING_UPSTREAM_HOST`). So no other network can reach
      either port.
    - Design: `proposals/reward_channel/DESIGN.md`.
+   - The same frames, with `"kind": "objective"`, push each pod its next
+     negotiation objective (pod loop, §6b).
+7. **One-way outbox (pod loop).** Each pod mounts only its own `outbox_<x>`
+   volume, writable, at `/outbox`; the verifier mounts all three read-only at
+   `/outbox/<node>`; nothing else mounts them. Outcomes leave a pod only as
+   signed files there, never over the network. Design:
+   `proposals/pod_loop/DESIGN.md`. The optional `llm_relay` (profile
+   `hostllm`) relays the inference links to a host model server; it alone
+   joins the non-internal `host_llm` network.
 
 ---
 
@@ -193,7 +202,14 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
   - The pod's listener accepts a command only if all of these hold: the MAC is
     valid under its own key; the frame and the command are both addressed to its
     own node id; the timestamp is within ±30 s; the nonce is unseen.
-  - Outcome intake (pod → verifier) is not wired yet.
+  - **Pod loop** (`proposals/pod_loop/DESIGN.md`): the verifier pushes one
+    objective at a time across all pods; the pod's character negotiates it
+    against an in-pod house debtor (`emomas/pod_loop.py`) and writes a signed
+    transcript to its outbox (`emomas/outbox.py`); the verifier reads it
+    read-only (`verifier/intake.py`), judges agreement and measures m itself,
+    and pushes the reward. Debt only for now. Queue:
+    `python scripts/make_objectives.py` → `objectives/live.jsonl`.
+    *Check:* `python scripts/pod_loop_selftest.py`.
 - **Forbidden:** verifying exploit artifacts, dispatching to remote workers, or
   any queue of attack objectives. This component is negotiation-scoring only.
 

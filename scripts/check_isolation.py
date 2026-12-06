@@ -22,6 +22,11 @@ values for required env vars, so no .env is needed) and asserts:
   8. the shared stateless inference services (coherence_vllm, and the optional
      coherence_embed for character RAG) join exactly inference_a/b/c, each of
      those links holds one pod plus those services, and they mount no pod files.
+     The optional llm_relay (profile hostllm) also joins host_llm, which no
+     other service joins;
+ 10. pod loop outboxes: each pod mounts only its own outbox volume, writable,
+     at /outbox; the verifier mounts all three read-only at /outbox/<node>, and
+     no other service mounts any of them; the verifier's bind mounts are read-only.
 
 Usage:  python scripts/check_isolation.py [path/to/compose.yml]
         python scripts/check_isolation.py --runtime   # also probe a running stack
@@ -53,7 +58,9 @@ VERIFIER_KEYS = {"reward_a", "reward_b", "reward_c"}
 UPSTREAM = {"node_a": "node_c", "node_b": "node_a", "node_c": "node_b"}   # who sends to whom
 RING_PORT, REWARD_PORT = 9100, 9200
 INFER_NET = {"node_a": "inference_a", "node_b": "inference_b", "node_c": "inference_c"}
-INFER_SERVICES = ("coherence_vllm", "coherence_embed")      # coherence_embed: profile "embed"
+INFER_SERVICES = ("coherence_vllm", "coherence_embed", "llm_relay")  # embed / hostllm profiles
+HOST_LLM_NET = "host_llm"            # llm_relay only: its route to the host model port
+OUTBOX = {"node_a": "outbox_a", "node_b": "outbox_b", "node_c": "outbox_c"}
 FORBIDDEN_WORDS = ("dispatcher", "remote_egress", "artex", "strix", "hexstrike", "pentagi")
 
 _DUMMY_ENV = {"POSTGRES_PASSWORD_A": "x", "POSTGRES_PASSWORD_B": "x", "POSTGRES_PASSWORD_C": "x"}
@@ -71,7 +78,7 @@ def render(path: str) -> dict:
     if os.path.exists(override_path(path)):
         files += ["-f", override_path(path)]
     out = subprocess.run(
-        ["docker", "compose", *files, "--profile", "fetch", "--profile", "embed", "config", "--format", "json"],
+        ["docker", "compose", *files, "--profile", "fetch", "--profile", "embed", "--profile", "hostllm", "config", "--format", "json"],
         capture_output=True, text=True, env=env, check=True)
     return json.loads(out.stdout)
 
@@ -179,6 +186,11 @@ def check(cfg: dict, cast: dict = None) -> list:
         errs.append("coherence_vllm service missing")
     for s in infer:
         ns = nets_of(services[s])
+        if s == "llm_relay":
+            ns = ns - {HOST_LLM_NET}
+            hm = {x for x, svc in services.items() if HOST_LLM_NET in nets_of(svc)}
+            if hm != {"llm_relay"}:
+                errs.append(f"{HOST_LLM_NET} members {sorted(hm)}; expected only llm_relay")
         if ns != set(INFER_NET.values()):
             errs.append(f"{s} joins {sorted(ns)}; expected only {sorted(INFER_NET.values())}")
         for v in services[s].get("volumes", []):
@@ -220,6 +232,30 @@ def check(cfg: dict, cast: dict = None) -> list:
         env = services[p].get("environment") or {}
         if env.get("CHARACTER_ID") != cid:
             errs.append(f"{p} CHARACTER_ID={env.get('CHARACTER_ID')!r}; slots.yaml says {cid!r}")
+
+    # 10. pod loop outboxes: each pod writes only its own; the verifier reads all, read-only
+    def vol_mounts(svc):
+        return [v for v in svc.get("volumes", []) if v.get("type") == "volume"]
+    for p, vol in OUTBOX.items():
+        users = {x: [v for v in vol_mounts(svc) if v.get("source") == vol]
+                 for x, svc in services.items()}
+        users = {x: v for x, v in users.items() if v}
+        if set(users) != {p, VERIFIER}:
+            errs.append(f"{vol} mounted by {sorted(users)}; expected only {p} and {VERIFIER}")
+            continue
+        pm, vm = users[p], users[VERIFIER]
+        if len(pm) != 1 or pm[0].get("target") != "/outbox" or pm[0].get("read_only"):
+            errs.append(f"{p} must mount {vol} once, writable, at /outbox")
+        if len(vm) != 1 or vm[0].get("target") != f"/outbox/{p}" or not vm[0].get("read_only"):
+            errs.append(f"{VERIFIER} must mount {vol} once, read-only, at /outbox/{p}")
+        env = services[p].get("environment") or {}
+        if env.get("OUTBOX_DIR") != "/outbox":
+            errs.append(f"{p} OUTBOX_DIR={env.get('OUTBOX_DIR')!r}; expected /outbox")
+    for v in services.get(VERIFIER, {}).get("volumes", []):
+        if v.get("type") == "bind" and not v.get("read_only"):
+            errs.append(f"{VERIFIER} bind mount {v.get('source')} is writable")
+        if v.get("type") == "volume" and v.get("source") not in OUTBOX.values():
+            errs.append(f"{VERIFIER} mounts volume {v.get('source')}")
 
     # 5. docker socket
     for s, svc in services.items():
@@ -292,6 +328,7 @@ def main(argv) -> int:
         return 1
     print("ISOLATION OK: internal-only pod networks, ring-only pod adjacency, "
           "own-DB-only, per-pod keys/mounts, verifier on 2-member reward nets only, "
+          "own-outbox-only (verifier read-only), "
           "no docker.sock, localhost-only port.")
     return 0
 

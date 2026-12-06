@@ -122,6 +122,20 @@ class UnifiedDatasetLoader:
         self._end_read()
         return out
 
+    def seed_rows(self, dataset_id: str) -> List[Dict[str, Any]]:
+        """This dataset's skill_seed rows as dicts (the pod loop finds the row an
+        objective's scenario came from)."""
+        cur = self.conn.cursor()
+        cur.execute(f"SELECT global_id, target_value, constant_anchor, state_calibration, "
+                    f"domain_payload FROM emomas_master_dataset "
+                    f"WHERE dataset_id = {self._ph} AND source_origin = 'skill_seed'", (dataset_id,))
+        out = [{"global_id": gid, "target_value": tv, "constant_anchor": anchor,
+                "state_calibration": _json_value(state) or {},
+                "domain_payload": _json_value(payload) or {}}
+               for gid, tv, anchor, state, payload in cur.fetchall()]
+        self._end_read()
+        return out
+
     def mark_winning(self, global_id: str) -> None:
         cur = self.conn.cursor()
         cur.execute(f"UPDATE emomas_master_dataset SET is_winning = 1 "
