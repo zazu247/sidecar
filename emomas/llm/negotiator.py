@@ -390,7 +390,8 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         debt_info = self.config.get('metadata', {})
         
         # Use dataset-specific prompt with tactical emotional guidance
-        tactical_guidance = self.get_debtor_tactical_guidance()
+        tactical_guidance = (self.get_debtor_tactical_guidance()
+                             or PromptTemplates.everyday_tactics(self.scenario_type, self.debtor_model_type))
         
         # Build enhanced emotion prompt based on debtor model type
         emotion_prompt = ""
@@ -584,7 +585,9 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
             "emotion_sequence": self.emotion_sequence.copy(),
             "dialog": dialog,  # Include full dialog for analysis
             "success": final_state == "accept",
-            "debtor_model_type": self.debtor_model_type  # Track tactical approach
+            "debtor_model_type": self.debtor_model_type,  # Track tactical approach
+            "scenario_type": self.scenario_type,
+            "utility_direction": time_parse.direction(self.scenario_type),
         }
         
         # Debug output for verification

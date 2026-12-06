@@ -1133,7 +1133,7 @@ class BayesianTransitionModel:
         target = negotiation_result.get('creditor_target_days')
         achieved = negotiation_result.get('collection_days')
         direction = negotiation_result.get('utility_direction', 'lower_is_better')
-        collection_rate = time_parse.outcome_ratio(target, achieved) if success else 0.0
+        collection_rate = time_parse.outcome_ratio(target, achieved, direction) if success else 0.0
         # Character matches: learn from the verifier's manipulation-discounted
         # reward R = clip(O_i) * (1 - m) instead of the raw collection rate, so a
         # manipulative agreement raises reliability less, or lowers it (R < 0).

@@ -183,8 +183,9 @@ def main():
     
     # Dataset selection
     parser.add_argument("--dataset_type", default="all",
-                       choices=["debt", "disaster", "student", "medical", "all"],
-                       help="Which dataset to run (or 'all' for all)")
+                       choices=["debt", "disaster", "student", "medical",
+                                "freelance_rate", "appointment_booking", "tax_payment_plan", "all"],
+                       help="Which dataset to run (or 'all' for the four paper datasets)")
     
     # Experiment parameters
     parser.add_argument("--model_type", default="vanilla",
@@ -225,10 +226,14 @@ def main():
         "student": os.path.join(project_root, "data", "education_sleep_scenarios.csv"),
         "medical": os.path.join(project_root, "data", "hospital_surgery_scenarios.csv"),
     }
-    
+    paper_datasets = list(dataset_paths)
+    # everyday domains (synthetic rows, scripts/generate_everyday_rows.py)
+    for name in ("freelance_rate", "appointment_booking", "tax_payment_plan"):
+        dataset_paths[name] = os.path.join(project_root, "data", f"{name}_scenarios.csv")
+
     # Check which datasets to run
     if args.dataset_type == "all":
-        datasets_to_run = list(dataset_paths.keys())
+        datasets_to_run = paper_datasets
     else:
         datasets_to_run = [args.dataset_type]
     
