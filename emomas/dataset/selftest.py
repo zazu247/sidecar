@@ -401,9 +401,18 @@ def test_everyday_domains_replay():
     assert not set(EVERYDAY_DOMAINS) & set(counts0), counts0
     assert set(counts0) == {n for n, m in MAPPINGS.items() if not m.get("optional")}
 
+    from verifier.scoring import NEAR_MISS_BAND
+
+    def _nm(target, agreed, agreement, direction):
+        # mirror verifier.classify_near_miss: not a win, |clip(O_i)| <= band
+        a = agreed if agreement else 0.0
+        o = v_util(target, a, direction)
+        win = agreement and o > 0
+        return (not win) and abs(max(-1.0, min(1.0, o))) <= NEAR_MISS_BAND
+
     ld = _loader()
     node = "node_a"
-    expected_wins = {}
+    expected_wins, expected_nm = {}, {}
     for ds in EVERYDAY_DOMAINS:
         n = seed_dataset(ld, ds, data_dir=samples)
         assert n == 5, (ds, n)
@@ -414,29 +423,40 @@ def test_everyday_domains_replay():
         assert len(recs) == 5
         expected_wins[ds] = sum(1 for r in recs if r["agreement"] and
                                 v_util(r["target"], r["agreed_value"], r["direction"]) > 0)
+        expected_nm[ds] = sum(1 for r in recs if
+                              _nm(r["target"], r["agreed_value"], r["agreement"], r["direction"]))
     assert MAPPINGS["freelance_rate"]["utility_direction"] == "higher_is_better"
     assert expected_wins == {"freelance_rate": 2, "appointment_booking": 2,
                              "tax_payment_plan": 1}, expected_wins
+    # a win and a near-miss are mutually exclusive, so they never double-count a row
+    for ds in EVERYDAY_DOMAINS:
+        assert expected_wins[ds] + expected_nm[ds] <= 5, (ds, expected_wins, expected_nm)
+    assert sum(expected_nm.values()) > 0, expected_nm   # the sample set has near-misses
 
     sink = lambda cmd: handle_reward_command(cmd, ld, node, seed=0)  # noqa: E731
     before = ld.count(source_origin="scenario_win")
+    before_nm = ld.count(source_origin="scenario_near_miss")
     for ds in EVERYDAY_DOMAINS:
         c = replay(node, ds, recorded_outcomes(ds, samples),
                    ld.seed_ids_by_payload(ds, "Case_ID"), sink)
         assert c["replayed"] == 5 and c["missing_scenario"] == 0, c
         assert c["harvest_flagged"] == expected_wins[ds] == c["harvested"], (ds, c)
-    # exactly the winning seeds are flagged; walk-aways / below-target are not
+        assert c["near_miss_flagged"] == expected_nm[ds] == c["near_miss_harvested"], (ds, c)
+    # exactly the winning seeds are flagged; walk-aways / below-target are not.
+    # near-miss harvesting never flags a seed as winning.
     cur = ld.conn.cursor()
     cur.execute("SELECT COUNT(*) FROM emomas_master_dataset WHERE is_winning = 1 "
                 "AND source_origin = 'skill_seed'")
     assert cur.fetchone()[0] == 5
     after = ld.count()
     assert ld.count(source_origin="scenario_win") > before
-    # second replay: nothing new
+    assert ld.count(source_origin="scenario_near_miss") > before_nm   # near-misses mined too
+    # second replay: nothing new; wins AND near-misses are already harvested
     for ds in EVERYDAY_DOMAINS:
         c = replay(node, ds, recorded_outcomes(ds, samples),
                    ld.seed_ids_by_payload(ds, "Case_ID"), sink)
-        assert c["harvested"] == 0 and c["already_harvested"] == expected_wins[ds], c
+        assert c["harvested"] == 0 and c["near_miss_harvested"] == 0, c
+        assert c["already_harvested"] == expected_wins[ds] + expected_nm[ds], (ds, c)
     assert ld.count() == after
 
     # the generated 100-row files: every row seeded, labeled synthetic, and the
@@ -455,8 +475,137 @@ def test_everyday_domains_replay():
         c = replay(node, ds, recs, ids, lambda cmd: handle_reward_command(cmd, full, node, seed=0))
         assert c["replayed"] == 100 and c["harvested"] == want == c["harvest_flagged"], (ds, c)
         harvested[ds] = c["harvested"]
-    print(f"  everyday domains: optional seed; samples replay 5 verified wins, idempotent; "
-          f"generated files harvested {harvested}  OK")
+    print(f"  everyday domains: optional seed; samples replay verified wins + near-misses, "
+          f"idempotent; generated files harvested {harvested}  OK")
+
+
+def test_near_miss_harvest():
+    """Failure-mode mining: a near-miss harvest grows the negative side of the
+    dataset without ever flagging a winner, and stays idempotent per objective."""
+    from dataset import harvest_near_miss_path, SOURCE_ORIGINS
+    assert "scenario_near_miss" in SOURCE_ORIGINS and "near_miss_counterfactual" in SOURCE_ORIGINS
+    ld = _loader()
+    seed_dataset(ld, "debt", limit=5)
+    cur = ld.conn.cursor()
+    cur.execute("SELECT global_id FROM emomas_master_dataset "
+                "WHERE dataset_id='debt' AND source_origin='skill_seed' LIMIT 1")
+    nm_id = cur.fetchone()[0]
+    before = ld.count()
+    res = harvest_near_miss_path(ld, nm_id, embedder=HashingEmbedder(), seed=0,
+                                 objective_id="obj-nm-1")
+    after = ld.count()
+    assert res["lineage_depth"] == 1 and res["lineage"][0] == nm_id
+    assert res["inserted_count"] >= 1 and after - before == res["inserted_count"]
+    attempted = res["inserted_count"] + res["dropped_duplicates"]
+    assert 3 <= attempted <= 5, attempted                         # 1 primary + 2-4 cf
+    # the harvested-from row is NOT flagged winning (a near-miss is a hard negative)
+    assert ld.get(nm_id).is_winning is False
+    n_nm = ld.count(source_origin="scenario_near_miss")
+    n_nmcf = ld.count(source_origin="near_miss_counterfactual")
+    assert n_nm >= 1 and n_nmcf >= 1
+    # every harvested near-miss row has is_winning = 0
+    cur.execute("SELECT COUNT(*) FROM emomas_master_dataset WHERE is_winning = 1 "
+                "AND source_origin IN ('scenario_near_miss','near_miss_counterfactual')")
+    assert cur.fetchone()[0] == 0
+    # parentage: the primary near-miss points at the harvested-from row
+    cur.execute("SELECT COUNT(*) FROM emomas_master_dataset "
+                "WHERE source_origin='scenario_near_miss' AND parent_global_id=?", (nm_id,))
+    assert cur.fetchone()[0] == 1
+    # idempotent per objective: a duplicate delivery hits the harvest log
+    assert _raises(DuplicateHarvest, harvest_near_miss_path, ld, nm_id,
+                   seed=1, objective_id="obj-nm-1")
+    assert ld.count() == after
+    print(f"  near-miss harvest: inserted={res['inserted_count']} (no winner flagged); "
+          f"table nm={n_nm} nmcf={n_nmcf}; idempotent per objective  OK")
+
+
+def test_near_miss_sampling_cap():
+    """near_miss_counterfactual draws are capped by scenario_near_miss, exactly
+    as win_counterfactual is capped by scenario_win: synthetic variations never
+    outnumber the empirical rows they came from."""
+    from dataset import harvest_near_miss_path, harvest_winning_path
+    ld = _loader()
+    seed_dataset(ld, "debt", limit=6)
+    cur = ld.conn.cursor()
+    cur.execute("SELECT global_id FROM emomas_master_dataset "
+                "WHERE source_origin='skill_seed' ORDER BY global_id")
+    seeds = [r[0] for r in cur.fetchall()]
+    harvest_winning_path(ld, seeds[0], seed=0, objective_id="w1")
+    harvest_near_miss_path(ld, seeds[1], seed=0, objective_id="n1")
+    harvest_near_miss_path(ld, seeds[2], seed=1, objective_id="n2")
+    n_nm = ld.count(source_origin="scenario_near_miss")
+    n_nmcf = ld.count(source_origin="near_miss_counterfactual")
+    assert n_nm >= 1 and n_nmcf >= 1
+    nmcf_draws = nm_draws = n = 0
+    for s in range(200):
+        samp = ld.sample(5, seed=s)
+        n += len(samp)
+        nm_draws += sum(1 for r in samp if r.source_origin == "scenario_near_miss")
+        nmcf_draws += sum(1 for r in samp if r.source_origin == "near_miss_counterfactual")
+    assert nm_draws > 0
+    # synthetic near-miss variations never drown out the empirical near-misses
+    assert nmcf_draws <= 1.25 * nm_draws, (nmcf_draws, nm_draws)
+    print(f"  near-miss sampling: nmcf draws {nmcf_draws} <= 1.25x nm draws {nm_draws} "
+          f"(table nm={n_nm} nmcf={n_nmcf})  OK")
+
+
+def test_curriculum_tiers():
+    """Step-driven tier curriculum over the card `tier` field (no laps). Wins and
+    near-misses push up; stalls push down; hysteresis prevents thrashing."""
+    from dataset import CurriculumScheduler, result_from_command, MIN_TIER, MAX_TIER, TIERS
+
+    s = CurriculumScheduler(window=4, promote_threshold=0.75, demote_threshold=0.25)
+    assert s.tier == MIN_TIER == 1 and s.select_tier() == 1
+    # a partial (sub-window) run does not move the tier
+    s.record("win"); s.record("win")
+    assert s.tier == 1
+    # a full window of wins promotes exactly once, then the window is cleared
+    s.record("win"); s.record("win")
+    assert s.tier == 2 and s.mean_credit() == 0.0
+    # near-misses are partial credit: a window of near-misses (mean 0.5) sits in
+    # the dead band and does NOT promote or demote
+    for _ in range(4):
+        s.record("near_miss")
+    assert s.tier == 2, s.tier
+    # a strong run (3 wins + 1 near-miss -> 0.875) promotes to the top tier
+    s.record("win"); s.record("win"); s.record("win"); s.record("near_miss")
+    assert s.tier == MAX_TIER == 3
+    # cannot promote past the hardest tier
+    for _ in range(4):
+        s.record("win")
+    assert s.tier == 3
+    # a window of failures demotes, one tier at a time, never below the easiest
+    d = CurriculumScheduler(tier=3, window=4)
+    for _ in range(4):
+        d.record("fail")
+    assert d.tier == 2
+    for _ in range(4):
+        d.record("fail")
+    assert d.tier == 1
+    for _ in range(4):
+        d.record("fail")
+    assert d.tier == MIN_TIER == 1
+
+    # classify a verifier command into the curriculum signal
+    assert result_from_command(types.SimpleNamespace(harvest=True, near_miss=False)) == "win"
+    assert result_from_command(types.SimpleNamespace(harvest=False, near_miss=True)) == "near_miss"
+    assert result_from_command(types.SimpleNamespace(harvest=False, near_miss=False)) == "fail"
+    e = CurriculumScheduler(window=4)
+    for _ in range(4):
+        e.record_command(types.SimpleNamespace(harvest=True, near_miss=False))
+    assert e.tier == 2
+
+    # round-trips through its JSON state (a pod persists this in its mem_bank)
+    r = CurriculumScheduler.from_dict(e.to_dict())
+    assert r.to_dict() == e.to_dict() and r.tier == e.tier
+    # guards
+    assert _raises(ValueError, CurriculumScheduler, 0)                       # bad tier
+    assert _raises(ValueError, CurriculumScheduler, 1, 0)                    # window < 1
+    assert _raises(ValueError, lambda **k: CurriculumScheduler(**k),         # demote >= promote
+                   promote_threshold=0.3, demote_threshold=0.3)
+    assert _raises(ValueError, e.record, "banana")                          # bad result
+    print(f"  curriculum tiers {TIERS}: step-driven promote/demote, hysteresis, "
+          f"near-miss partial credit, JSON round-trip  OK")
 
 
 def main():
@@ -472,9 +621,12 @@ def main():
     test_jsonb_decoded_values()
     test_postgres_roundtrip()
     test_verifier_harvest_wiring()
+    test_near_miss_harvest()
+    test_near_miss_sampling_cap()
+    test_curriculum_tiers()
     test_everyday_domains_replay()
     print("PHASE 4 OK: envelope + loader + CSV seeder + backward harvester + dedup + sampling "
-          "+ verifier wiring.")
+          "+ verifier wiring + near-miss mining + curriculum tiers.")
     return 0
 
 

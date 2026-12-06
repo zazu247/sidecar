@@ -71,5 +71,10 @@ class RewardAndScrapeCommand:
     utility: float               # O_i (clipped)
     harvest: bool                # trigger the node's local winning-path harvest
     winning_scenario_id: str = ""
+    # Failure-mode mining (CLAUDE.md §6): a near-miss triggers the node's local
+    # near-miss harvest instead of a win harvest. Mutually exclusive with
+    # `harvest` (a win needs reward > 0; a near-miss needs reward <= 0).
+    near_miss: bool = False
+    near_miss_scenario_id: str = ""
     next_objective_id: Optional[str] = None
     note: str = ""

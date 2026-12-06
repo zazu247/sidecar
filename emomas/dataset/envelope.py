@@ -12,7 +12,15 @@ import uuid
 from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional
 
-SOURCE_ORIGINS = ("skill_seed", "scenario_win", "win_counterfactual")
+# skill_seed            : Stage-0 CSV root (epoch 0, no parent)
+# scenario_win          : empirical verified win (harvested from a winning row)
+# win_counterfactual    : synthetic variation of a scenario_win
+# scenario_near_miss     : empirical negotiation that fell just short of a win
+#                          (CLAUDE.md §6: failure-mode mining — the "rejected"
+#                          side of a preference pair, never a win)
+# near_miss_counterfactual: synthetic variation of a scenario_near_miss
+SOURCE_ORIGINS = ("skill_seed", "scenario_win", "win_counterfactual",
+                  "scenario_near_miss", "near_miss_counterfactual")
 UTILITY_DIRECTIONS = ("lower_is_better", "higher_is_better")
 PSYCH_KEYS = ("objective_risk", "emotional_trigger", "compromise_lever", "decision_dilemma")
 
