@@ -254,6 +254,39 @@ in `emomas/character/schedule.py`).
 
 ---
 
+## 6d. Listening, operator messages and the task orchestrator (host)
+Host-side tools around the three characters. None of them adds a link between
+pods: the feed is one-way to the operator, messages land in one character's own
+state folder, and the orchestrator (like the verifier) sits outside the pods.
+- **Live feed** (`emomas/character/feed.py`): matches and the orchestrator
+  append one JSON event per line to `experiments/live/feed.jsonl` (or
+  `$SIDECAR_FEED`; gitignored): each turn's words, emotion, read of the other
+  side and private evaluation line, plus match results, messages and
+  orchestrator steps. No character reads it. `python scripts/listen.py` follows
+  it (`--who`, `--thoughts`, `--replay N`, `--speak` for Windows voices).
+- **Operator messages** (`emomas/character/inbox.py`, `scripts/message.py`): the
+  human Hints channel of §3.4. A message goes to
+  `mem_banks/<slot>/<character>/inbox.jsonl`; at the start of that character's
+  next cycle (match or orchestrated task) it replies once (stateless call, to
+  the feed and `delivered.jsonl`) and the message is added to its system message
+  for that cycle only. Never relayed to another character.
+- **Task orchestrator** (`emomas/orchestrator/`, `scripts/orchestrate.py`):
+  splits any task into 3 parts (fixed categories in `planner.CATEGORIES`), gives
+  each to one character by planner fit + a Thompson sample of its learned
+  emowrap effect, then runs each part twice with the same agent and user
+  message: with the emowrap (character prompt + its notes + its messages) and
+  with a neutral system message. A blind judge scores both in both orders;
+  effect = (with - without) / 10 goes to
+  `mem_banks/<slot>/<character>/orchestrator_effects.jsonl` (owner-stamped) and
+  a Gaussian posterior per category steers later assignments (Addi chose the
+  paired baseline, 2026-12-06). Each character sees only the task and its own
+  part; a neutral call merges the three answers. `run.reset_at_start` does not
+  touch the effect ledgers.
+- *Check:* `python emomas/orchestrator/selftest.py` and test 12 of
+  `python emomas/character/selftest.py`.
+
+---
+
 ## 7. Build & verification order (one phase at a time)
 Do not advance until the current phase passes its check.
 - **Phase 1 — Workspace & protobuf:** create `proto/ring.proto`, compile

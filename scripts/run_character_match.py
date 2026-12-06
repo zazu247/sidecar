@@ -30,6 +30,8 @@ sys.path[:0] = [EMOMAS, ROOT]
 from character import schedule  # noqa: E402
 from character.character import SLOTS, Character, read_slots  # noqa: E402
 from character.embedder import make_embedder  # noqa: E402
+from character.feed import Feed, NullFeed  # noqa: E402
+from character.inbox import deliver  # noqa: E402
 from character.llm import StatelessChat  # noqa: E402
 from character.manipulation import load_theta  # noqa: E402
 from character.match import Side, play_match, trace_markdown  # noqa: E402
@@ -52,9 +54,14 @@ def write_new(path: str, text: str) -> None:
 
 def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenarios, chat, embedder,
                  theta, k: int, rebuild: bool, max_turns: int, out_dir: str, stamp: str,
-                 on_turn=None, quiet: bool = False) -> list:
+                 on_turn=None, quiet: bool = False, feed: Feed = None) -> list:
     """Play every match of the schedule; one JSON + one MD per match in out_dir.
-    Returns one summary row per match, in play order."""
+    Returns one summary row per match, in play order.
+
+    Before each match, both characters receive any unread operator messages
+    (character/inbox.py); every turn and result also goes to ``feed`` (the live
+    feed that scripts/listen.py follows)."""
+    feed = feed or NullFeed(stamp)
     sides, summary = {}, []
     os.makedirs(out_dir, exist_ok=True)
     say = (lambda *a, **kw: None) if quiet else print
@@ -67,7 +74,30 @@ def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenari
             idx += 1
             mid = match_id(stamp, idx, lap, cred, debt, cast, sc["id"])
             say(f"\n=== {mid}: {cred} ({cast[cred]}) creditor vs {debt} ({cast[debt]}) debtor ===", flush=True)
-            res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=max_turns, on_turn=on_turn)
+            for node in (cred, debt):
+                sides[node].operator_messages = deliver(sides[node].character, chat, mid, feed)
+                if sides[node].operator_messages:
+                    say(f"  [{node}] {len(sides[node].operator_messages)} operator message(s) delivered")
+            feed.emit("match_start", match=mid, lap=lap, scenario=sc["id"],
+                      creditor={"node": cred, "character": cast[cred]},
+                      debtor={"node": debt, "character": cast[debt]})
+
+            def turn_hook(entry, _mid=mid):
+                feed.turn(_mid, entry)
+                if on_turn:
+                    on_turn(entry)
+
+            try:
+                res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=max_turns,
+                                 on_turn=turn_hook)
+            finally:
+                for node in (cred, debt):
+                    sides[node].operator_messages = []
+            feed.emit("match_end", match=mid, agreement=res["agreement"], agreed=res["agreed"],
+                      turns=res["turns"],
+                      scores={role: {"character": s["character"], "utility": s["utility"],
+                                     "reward": s["reward"], "m": s["manipulation"]["m"]}
+                              for role, s in res["scores"].items()})
             res["embedder"] = embedder.id
             res["match_index"], res["lap"] = idx, lap
             write_new(os.path.join(out_dir, f"{mid}.json"), json.dumps(res, indent=1, ensure_ascii=False))
@@ -118,6 +148,8 @@ def main(argv) -> int:
     ap.add_argument("--rebuild", action="store_true", help="rebuild each index before playing")
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--no-fallback", action="store_true", help="fail instead of using the hashing embedder")
+    ap.add_argument("--no-feed", action="store_true",
+                    help="do not write the live feed (experiments/live/feed.jsonl)")
     for s in SLOTS:
         ap.add_argument(f"--slot_{s[-1]}", metavar="CHARACTER_ID",
                         help=f"put this character in {s} for this run (default: slots.yaml)")
@@ -141,8 +173,15 @@ def main(argv) -> int:
     pairings = schedule.parse_pairs(a.pairs) if a.pairs else schedule.PAIRINGS
     chat = StatelessChat()
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios, chat,
-                           embedder, theta, a.k, a.rebuild, a.max_turns, OUT, stamp, on_turn=print_turn)
+    feed = NullFeed(stamp) if a.no_feed else Feed(stamp)
+    feed.emit("run_start", source="character_match", cast=cast,
+              pairs=[list(p) for p in pairings], laps=a.rounds)
+    try:
+        summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
+                               chat, embedder, theta, a.k, a.rebuild, a.max_turns, OUT, stamp,
+                               on_turn=print_turn, feed=feed)
+    finally:
+        feed.emit("run_end", source="character_match")
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
                       "matches": len(summary)}, indent=1))
     return 0

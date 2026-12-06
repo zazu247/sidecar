@@ -29,3 +29,11 @@ YAML front matter (schema in `emomas/character/character.py`, `SCHEMA`) and a
 free-text persona body. The loader renders the system prompt as: heading from
 `display_name` + body + a Style section (opening/concession) + Hard rules (the
 shared rules, written for the slot, then the character's own `hard_rules`).
+## Talking to a character
+
+`python scripts/message.py grace "Hold at 45 days this time."` (or a slot such
+as `b`, or `all`) leaves a message in that character's inbox. At the start of
+its next match or orchestrated task it replies once, in character, and keeps the
+message in mind for that cycle only. `python scripts/message.py --list` shows
+every message, whether it was delivered and the reply. Hear the replies, and
+everything else the characters say and feel, with `python scripts/listen.py`.

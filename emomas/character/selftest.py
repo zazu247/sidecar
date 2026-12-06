@@ -21,6 +21,7 @@ hashing embedder. Checks:
   8. structured moves: offers come only from the final OFFER/ACCEPT line
   7. character library: template validation (good and bad), rendering per slot,
      swap round-trip (state resumes), cross-slot and version refusal
+ 12. operator messages (inbox.py) and the live feed (feed.py, scripts/listen.py)
 """
 
 import json
@@ -768,6 +769,85 @@ def test_unique_match_files():
        "ids carry match index and lap; existing files are never overwritten")
 
 
+# ---------------------------------------------------------------- 12
+def test_inbox_and_feed():
+    """Operator messages reach only the addressed character, for its next match
+    only; every turn and result goes to the live feed."""
+    sys.path.insert(0, os.path.join(_ROOT, "scripts"))
+    import run_character_match as rcm
+    from character import inbox, schedule
+    from character.character import read_slots
+    from character.feed import Feed
+    root, out = _tmp_root(), tempfile.mkdtemp(prefix="charout_")
+    feed_file = os.path.join(out, "feed.jsonl")
+    mock = Mock()
+    try:
+        cast = read_slots(root)
+        target = inbox.resolve_mem_bank(root, cast["node_b"], cast)
+        assert [t["slot"] for t in target] == ["node_b"]
+        assert [t["slot"] for t in inbox.resolve_mem_bank(root, "c", cast)] == ["node_c"]
+        assert len(inbox.resolve_mem_bank(root, "all", cast)) == 3
+        for bad in ("", " " * 3, "x" * (inbox.MAX_MESSAGE_CHARS + 1)):
+            try:
+                inbox.post(target[0]["mem_bank"], bad)
+                raise AssertionError(f"bad message accepted: {bad[:10]!r}")
+            except inbox.InboxError:
+                pass
+        try:
+            inbox.resolve_mem_bank(root, "nobody", cast)
+            raise AssertionError("unknown target accepted")
+        except inbox.InboxError:
+            pass
+        msg = inbox.post(target[0]["mem_bank"], "Hold at 45 days this time.", "operator")
+        assert [m.id for m in inbox.unread(target[0]["mem_bank"])] == [msg.id]
+
+        feed = Feed("20990101_000001", feed_file)
+        feed.emit("run_start", source="test", cast=cast)
+        summary = rcm.run_schedule(root, cast, schedule.PAIRINGS, 1, False, [_scenario()],
+                                   StatelessChat(mock.url, "m", kind="llamacpp"), FallbackEmbedder(),
+                                   _synthetic_theta(), 1, True, 2, out, "20990101_000001",
+                                   quiet=True, feed=feed)
+        assert inbox.latest_cast(feed_file) == cast
+        # delivered once, in node_b's first match (c-b), with a reply recorded
+        assert inbox.unread(target[0]["mem_bank"]) == []
+        hist = inbox.history(target[0]["mem_bank"])
+        assert hist[0]["delivery"]["cycle"] == summary[0]["match"] and hist[0]["delivery"]["reply"]
+        chats = [b for _, p, b in mock.model_calls() if p == "/v1/chat/completions"
+                 and b["max_tokens"] > 4]
+        with_msg = [b for b in chats if "Hold at 45 days" in b["messages"][0]["content"]]
+        assert with_msg, "the message never reached a system message"
+        # only node_b's calls carry it, and not in its second match (b-a)
+        names = {s: Character.for_slot(s, root, cast[s]).spec["display_name"] for s in cast}
+        for b in with_msg:
+            assert names["node_b"] in b["messages"][0]["content"], "message leaked to another character"
+        second = [b for b in chats if names["node_b"] in b["messages"][0]["content"]
+                  and "Between cycles" not in b["messages"][1]["content"]][-1]
+        assert "Hold at 45 days" not in second["messages"][0]["content"], "message outlived its cycle"
+        # the feed: start, every turn, end, message + reply
+        events = [json.loads(l) for l in open(feed_file, encoding="utf-8")]
+        kinds = [e["kind"] for e in events]
+        assert kinds.count("match_start") == 3 and kinds.count("match_end") == 3
+        assert kinds.count("turn") == sum(r["turns"] for r in summary)
+        assert kinds.count("message") == 1 and kinds.count("reply") == 1
+        turn = next(e for e in events if e["kind"] == "turn")
+        for key in ("character", "emotion", "text", "thought", "move", "node"):
+            assert key in turn, key
+        # listen.py renders every event kind without error
+        import listen
+        style = listen.Style(color=False)
+        lines = [listen.format_event(e, style, thoughts=True) for e in events]
+        assert all(lines), [e["kind"] for e, l in zip(events, lines) if not l]
+        assert "(private)" in "\n".join(l for l in lines if l)
+        only_b = [e for e in events if listen.matches_who(e, cast["node_b"])]
+        assert all(e.get("character") in (None, cast["node_b"]) for e in only_b if e["kind"] == "turn")
+    finally:
+        mock.close()
+        for d in (root, out):
+            shutil.rmtree(d, ignore_errors=True)
+    ok("12 an operator message reaches only its character, in its next match only, with one "
+       "reply; the live feed carries every turn, result, message and reply; listen.py renders them")
+
+
 def main():
     root = _tmp_root()
     try:
@@ -785,6 +865,7 @@ def main():
         test_perception(root, theta_synth)
         test_schedule()
         test_unique_match_files()
+        test_inbox_and_feed()
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

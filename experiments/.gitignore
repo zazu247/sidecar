@@ -1,2 +1,4 @@
 # Run outputs (per-run folders, server logs, results.jsonl) stay local.
 results/
+# Live feed of what the characters say and feel (scripts/listen.py).
+live/

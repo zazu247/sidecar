@@ -61,3 +61,28 @@ never stopped.
   `run_character_match.py`.
 - Reproducibility is **approximate**: the model server's sampling is not pinned,
   and `run_character_match.py` has no seed option yet.
+
+## Listening while it runs
+In a second terminal:
+```powershell
+.\.venv\Scripts\python.exe scripts\listen.py              # follow the live feed
+.\.venv\Scripts\python.exe scripts\listen.py --thoughts   # with each private evaluation line
+.\.venv\Scripts\python.exe scripts\listen.py --speak      # read it aloud (Windows voices)
+.\.venv\Scripts\python.exe scripts\listen.py --who grace --replay 40
+```
+The feed is `experiments/live/feed.jsonl` (gitignored). Message a character
+between cycles with `scripts\message.py` (see `characters/README.md`).
+
+## Orchestrated tasks
+```powershell
+.\.venv\Scripts\python.exe scripts\orchestrate.py "Plan a fair repayment schedule for a bakery's overdue invoices"
+.\.venv\Scripts\python.exe scripts\orchestrate.py --effects   # each character's measured emowrap effect
+```
+The task is split into three parts, one per seated character, and merged into
+one answer. Each part is also answered by the same model without the character,
+and a blind judge scores both, so every task measures how much each emowrap
+helps or hurts its agent per kind of part; those measurements steer who gets
+which part next time. Servers and slots come from the presets (`--preset`,
+`--set`). Output: `experiments/results/orchestrator/<task_id>/result.{json,md}`.
+A task costs 14 model calls (1 split, 6 answers, 6 judge calls, 1 merge), plus
+one reply per delivered message.
