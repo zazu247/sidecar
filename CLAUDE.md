@@ -130,6 +130,13 @@ set**, and their **own private scenario/objective queue**.
   - **EmoMAS core:** 7×7 game-theory lookup, 392-state tabular Q-learning
     (`alpha=0.1, gamma=0.9`), Bayesian orchestrator, circular eligibility
     buffer, `RingPacket` math.
+  - **Learning upgrades (off by default):** `q_state.LearningConfig` —
+    per-turn step reward (potential-based gap closing minus line
+    manipulation), Double Q-learning, and 4 gap tiers (784 states). They change
+    the paper's maths, so every switch defaults OFF; turn them on per run with
+    the `learning:` preset section (`experiments/presets/learning_upgrades.yaml`)
+    or `EMOMAS_STEP_REWARD` / `EMOMAS_DOUBLE_Q` / `EMOMAS_GAP_TIERS`.
+    *Check:* `python emomas/models/selftest_learning.py`.
   - **Character memory:** per-node LightMem backed by `./mem_banks/node_*/<character>` with
     time/turn-decay reranking (old memories fade, not deleted). Keep memory
     storage separate from EmoMAS policy weights.

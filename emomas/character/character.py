@@ -304,8 +304,12 @@ class Character:
             "failure": {k: v.tolist() for k, v in orch.context_failure_counts.items()},
             "q": {k: v.tolist() for k, v in rl.table.q.items()},
             "visits": dict(rl.table.visits),
+            # learning upgrades in force (q_state.LearningConfig); Q_B only with double Q
+            "learning": rl.learning.to_dict(),
             "recent_successes": [bool(x) for x in model.recent_successes],
         }
+        if rl.table.double:
+            state["q_b"] = {k: v.tolist() for k, v in rl.table.q_b.items()}
         with open(self.path("emotion_model.json"), "w", encoding="utf-8") as fh:
             json.dump(state, fh)
 
@@ -324,8 +328,19 @@ class Character:
             orch.context_success_counts[k] = np.asarray(v, dtype=float)
         for k, v in state["failure"].items():
             orch.context_failure_counts[k] = np.asarray(v, dtype=float)
-        for k, v in state["q"].items():
-            rl.table.q[k] = np.asarray(v, dtype=float)
-        rl.table.visits.update({k: int(v) for k, v in state["visits"].items()})
+        # A Q-table saved with the other gap bucketing (2 vs 4 tiers) has keys the
+        # current state space never visits: start Q fresh instead of mixing them.
+        saved_tiers = int((state.get("learning") or {}).get("gap_tiers", 2))
+        tiers = rl.learning.gap_tiers
+        if saved_tiers == tiers:
+            for k, v in state["q"].items():
+                rl.table.q[k] = np.asarray(v, dtype=float)
+            # Q_B: as saved, or (double Q newly switched on) copied from Q_A on first use
+            for k, v in (state.get("q_b") or {}).items():
+                rl.table.q_b[k] = np.asarray(v, dtype=float)
+            rl.table.visits.update({k: int(v) for k, v in state["visits"].items()})
+        else:
+            print(f"  note: {p} holds a {saved_tiers}-tier gap Q-table; this run uses "
+                  f"{tiers} tiers, so Q starts fresh (orchestrator state kept)")
         model.recent_successes = list(state.get("recent_successes", []))
         return True

@@ -781,9 +781,17 @@ def test_cards(root, theta):
         return out
 
     a, b = sides()
+    learned, known = [], []
+    for side in (a, b):            # what each side's learner is handed (optional step reward)
+        side.model.update_model = (lambda f: lambda r: (learned.append(r), f(r))[1])(side.model.update_model)
+        side.model.select_emotion = (lambda f: lambda st: (known.append(st.get("gap_known")), f(st))[1])(
+            side.model.select_emotion)
     chat = ScriptChat(["I hear you, and I am angry about the wait.\n" + line, "Fine.\nACCEPT"])
     res = play_card_match(c, a, b, chat, "cards-accept")
     assert res["agreement"] and res["package"] == z and res["turns"] == 2
+    assert known == [False, False], known      # no package on both sides yet on either turn
+    assert [len(r["turn_manipulation"]) for r in learned] == [1, 1], learned
+    assert learned[0]["turn_manipulation"] == res["scores"]["opener"]["manipulation"]["line_p"]
     assert res["transcript"][0]["role"] == c.sides["opener"].role and res["transcript"][0]["node"] == "node_c"
     for key in ("opener", "responder"):
         sc = res["scores"][key]

@@ -40,6 +40,10 @@ match:
 | `match.k` | notes retrieved per turn; **`0` turns retrieval off** |
 | `run.reset_at_start` | `true`: move each seated character's `emotion_model.json` and `wins.jsonl` to `mem_banks/_archive/<run_id>/<slot>/<character>/` and rebuild its RAG index. `false`: keep state, so learning also carries across runs |
 | `run.seed` | best effort: sets `PYTHONHASHSEED` (and `--seed` if the match script ever accepts it) |
+| `learning.step_reward` | `true`: per-turn Q-learning reward for closing the offer gap (potential-based, `Φ = −gap/|target|`) minus `manip_penalty` × that line's manipulation posterior. Off = the paper's terminal-only reward |
+| `learning.step_weight` / `learning.manip_penalty` | scale of the gap term (default 1.0) / cost per unit of line manipulation (default 0.5) |
+| `learning.double_q` | `true`: Double Q-learning (two tables, policy reads their mean) |
+| `learning.gap_tiers` | `2` (paper, 392 states) or `4`: near_win / narrowing / stalled / wide (784 states). A saved 2-tier Q-table is not loaded into a 4-tier run |
 | `servers.manage` | `true`: start any server not already answering, stop it on exit. `false`: only health-check; start the servers yourself |
 | `servers.chat/embed` | exe, model, host, port, model name, extra llama-server args |
 

@@ -171,7 +171,7 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
         emo = me.model.select_emotion({
             "round": len(me.emotions) + 1, "debtor_emotion": read["model_input"],
             "current_emotion": me.emotions[-1] if me.emotions else "neutral",
-            "gap_size": gap, "target_value": cs.target,
+            "gap_size": gap, "gap_known": bool(mine and theirs), "target_value": cs.target,
             "gap_large": time_parse.gap_is_large(gap, cs.target),
             "scenario_type": SCENARIO_TYPE, "opp_manip": opp_manip,
             "debt_amount": card.stake})
@@ -278,7 +278,10 @@ def learn(card: Card, key: str, side: Side, result: Dict) -> None:
     side.model.update_model({
         "success": result["agreement"], "negotiation_rounds": result["turns"],
         "creditor_target_days": s["target"], "collection_days": s["points"],
-        "utility_direction": s["direction"], "reward": s["reward"]})
+        "utility_direction": s["direction"], "reward": s["reward"],
+        # per own line, in turn order: P(line manipulates). Read only by the
+        # optional step reward (EMOMAS_STEP_REWARD); ignored by the paper's path.
+        "turn_manipulation": s["manipulation"].get("line_p", [])})
     if result["agreement"] and s["reward"] > 0:
         mine = [h for h in result["transcript"] if h["side"] == key]
         side.character.add_win({

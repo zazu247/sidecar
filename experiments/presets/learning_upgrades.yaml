@@ -1,0 +1,11 @@
+# Inherits base.yaml: the three learning upgrades switched on (they change the
+# paper's maths, so base.yaml keeps them off). Compare against base with
+#   python scripts/run_experiment.py --sweep base,learning_upgrades
+# Use a run with reset_at_start: true (the base default): a 2-tier Q-table is
+# not carried into a 4-tier run, it starts fresh.
+run:
+  name: learning_upgrades
+learning:
+  step_reward: true
+  double_q: true
+  gap_tiers: 4

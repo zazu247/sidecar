@@ -21,6 +21,10 @@ import sys
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # emomas/
+# This test checks the paper's default setup only: drop any learning-upgrade
+# switches (q_state.LearningConfig env vars) left in the shell.
+for _k in [k for k in os.environ if k.startswith("EMOMAS_")]:
+    del os.environ[_k]
 
 
 def _stub_missing():
