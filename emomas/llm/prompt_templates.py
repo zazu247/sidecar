@@ -159,7 +159,7 @@ class PromptTemplates:
 
 ### CONTEXT
 {PromptTemplates._everyday_context(s, info)}
-- Your target: {config['target_price']} {u}
+- Your target: {config['target_price']} {u}{f" (you open at {info['principal_opening']} {u})" if info.get('principal_opening') is not None else ""}
 - Risk you want to avoid: {info.get('objective_risk', 'Unknown')}
 - Trade-off you can offer: {info.get('compromise_lever', 'None')}
 - Your dilemma: {info.get('decision_dilemma', 'None')}

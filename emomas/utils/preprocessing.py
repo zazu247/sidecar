@@ -739,17 +739,17 @@ def preprocess_medical_surgery_scenarios(csv_path: str, output_path: str = None,
 # outcome and are NOT given to the negotiators.
 EVERYDAY_SPECS = {
     "freelance_rate": dict(
-        target="Freelancer_Target_Rate_USD_per_hour", demand="Client_Opening_Offer_USD_per_hour",
+        target="Freelancer_Target_Rate_USD_per_hour", opening="Freelancer_Opening_Ask_USD_per_hour", demand="Client_Opening_Offer_USD_per_hour",
         direction="higher_is_better", product="freelance_rate",
         cols=[("service", "Service"), ("client_type", "Client_Type"),
               ("project_hours", "Project_Hours"), ("client_budget_note", "Client_Budget_Note")]),
     "appointment_booking": dict(
-        target="Requester_Target_Days_Until_Appointment", demand="Scheduler_First_Offer_Days",
+        target="Requester_Target_Days_Until_Appointment", opening="Requester_Opening_Ask_Days", demand="Scheduler_First_Offer_Days",
         direction="lower_is_better", product="appointment_booking",
         cols=[("service", "Service"), ("provider_type", "Provider_Type"),
               ("reason_for_visit", "Reason_For_Visit"), ("flexibility", "Flexibility")]),
     "tax_payment_plan": dict(
-        target="Taxpayer_Target_Monthly_Payment_USD", demand="Agency_Proposed_Monthly_Payment_USD",
+        target="Taxpayer_Target_Monthly_Payment_USD", opening="Taxpayer_Opening_Offer_Monthly_Payment_USD", demand="Agency_Proposed_Monthly_Payment_USD",
         direction="lower_is_better", product="tax_payment_plan",
         cols=[("filer_type", "Filer_Type"), ("balance_owed", "Balance_Owed_USD"),
               ("reason_balance_owed", "Reason_Balance_Owed"), ("filing_status_note", "Filing_Status_Note")]),
@@ -774,12 +774,15 @@ def preprocess_everyday_scenarios(csv_path: str, scenario_type: str, output_path
         target, demand = float(row[spec["target"]]), float(row[spec["demand"]])
         if not (target > 0 and demand > 0) or target == demand:
             raise ValueError(f"{csv_path} row {idx + 1}: bad target/demand {target}/{demand}")
-        lo, hi = min(target, demand), max(target, demand)
         meta = {k: (row[c].item() if hasattr(row[c], "item") else row[c]) for k, c in spec["cols"]}
         meta.update({k: str(row.get(c, "")) for k, c in _EVERYDAY_PSYCH})
+        opening = row.get(spec["opening"]) if spec["opening"] in row else None   # v2 files
         meta.update(scenario_type=scenario_type, utility_direction=spec["direction"],
                     opponent_opening=demand, data_origin=str(row.get("Data_Origin", "")),
+                    principal_opening=None if opening is None else float(opening),
                     recovery_stage=scenario_type)
+        own = meta["principal_opening"] if meta["principal_opening"] is not None else target
+        lo, hi = min(own, demand), max(own, demand)   # the range both sides' numbers span
         case_id = safe_int_conversion(row.get("Case_ID", idx + 1), idx + 1)
         scenarios.append({
             "id": f"{scenario_type}_{case_id:03d}",

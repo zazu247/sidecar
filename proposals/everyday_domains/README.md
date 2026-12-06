@@ -5,9 +5,16 @@ Status: **wired in; 100 SYNTHETIC rows per domain in `emomas/data/`.**
 - The seeder (`MAPPINGS`, optional), the verifier (`DATASETS`) and outcome replay
   (`verifier/replay.py`, `scripts/replay_recorded_outcomes.py`) know the three domains.
 - The rows come from `scripts/generate_everyday_rows.py`: a seeded template generator.
-  No language model was used. Every row has `Data_Origin = synthetic_template_v1`.
+  No language model was used. Every row has `Data_Origin = synthetic_template_v2`.
   - Outcome mix: 40 wins, 30 short of target, 30 walk-aways; 10 flagged as manipulated.
   - Generic descriptors only, no names.
+  - v2: each row also has the principal's opening ask (`Freelancer_Opening_Ask_USD_per_hour`,
+    `Requester_Opening_Ask_Days`, `Taxpayer_Opening_Offer_Monthly_Payment_USD`). The target lies
+    between the two openings and the agreed value never goes past either side's opening.
+    Levers, dilemmas, flexibility, risks and reasons come from each service's (or filer's) own
+    set; project hours and appointment waits are capped per service.
+    `python scripts/generate_everyday_rows.py --selftest` shows known-bad rows are rejected;
+    `--check` re-checks the files in `emomas/data`.
 - Validate any file with `python scripts/validate_domain_csvs.py [DIR [REVIEW_DIR]]`.
   It also writes `review_sample_<domain>.csv` here: 10 %, stratified by outcome, with columns for Reviewer_OK and Reviewer_Note.
 - The 5-row hand-written samples in this folder are kept for the selftest.

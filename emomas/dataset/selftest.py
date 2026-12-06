@@ -448,7 +448,7 @@ def test_everyday_domains_replay():
             continue
         assert seed_dataset(full, ds) == 100
         ids = full.seed_ids_by_payload(ds, "Case_ID")
-        assert full.get(ids["1"]).domain_payload.get("Data_Origin") == "synthetic_template_v1"
+        assert full.get(ids["1"]).domain_payload.get("Data_Origin", "").startswith("synthetic_template_v")
         recs = recorded_outcomes(ds)
         want = sum(1 for r in recs if r["agreement"] and
                    v_util(r["target"], r["agreed_value"], r["direction"]) > 0)
