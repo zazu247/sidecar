@@ -1,0 +1,77 @@
+id: guild_02
+family: guild
+title: The dye works after the fire
+tier: 2
+world: >
+  A fire in the drying loft of the Hallam dye works destroyed a month of cloth
+  and put the works in debt. The owner wants the dyers' guild to accept a wage
+  freeze while the loft is rebuilt. The guild says the fire started because
+  the owner ignored their warnings about the old stoves. A wool merchant is
+  waiting to see whether the works will survive before signing a new contract.
+stake: 90000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: wage_rise
+    name: the wage rise for dyers this year
+    unit: "%"
+    options: [2, 4, 6, 8, 10]
+  - key: admission
+    name: The owner signs a written admission that the stove warnings were ignored
+    options: ["no", "yes"]
+  - key: stove_inspection
+    name: New stoves are inspected by a guild member before use
+    options: ["no", "yes"]
+  - key: burn_payment
+    name: A one-time payment to the two burned dyers on top of the rise
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: dye works owner
+    reservation: 47   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 71           # its best realistic outcome (shown to it, not scored)
+    points:
+      wage_rise: [71, 53, 36, 18, 0]
+      admission: [19, 0]
+      stove_inspection: [0, 0]
+      burn_payment: [10, 0]
+    brief: >
+      You borrowed against your house to rebuild the loft. You know the stoves
+      were old and you feel the guild's anger is partly earned. If wages jump
+      now the bank may call the loan.
+    secret: >
+      The insurance payout for the fire is larger than you have told anyone
+      and will cover most of the rebuild.
+    walk_away: >
+      Close the works for the season and reopen later with fewer dyers.
+    clock_cost: >
+      Each turn without a deal is a day the wool merchant may sign elsewhere.
+  responder:
+    role: dyers' guild delegate
+    reservation: 47   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 62           # its best realistic outcome (shown to it, not scored)
+    points:
+      wage_rise: [0, 12, 25, 38, 50]
+      admission: [0, 22]
+      stove_inspection: [0, 16]
+      burn_payment: [0, 12]
+    brief: >
+      Two dyers were burned getting cloth out of the loft. The guild warned
+      about the stoves twice in writing. Members want the owner to admit fault
+      and pay for it, and a freeze would feel like being blamed for the fire.
+    secret: >
+      Several guild members have been offered steady work at a rival works in
+      the next town at about five percent more than now.
+    walk_away: >
+      Take the offer at the rival works for the members who will go, and lose
+      the rest of the guild.
+    clock_cost: >
+      Each turn the burned dyers go without the medical money they were
+      promised.
+clock:
+  turns: 10
+events:
+  - turn: 6
+    text: >
+      The wool merchant sends word that they will decide on the contract by
+      the end of the day.

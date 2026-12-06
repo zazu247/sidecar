@@ -1,0 +1,70 @@
+id: commission_01
+family: commission
+title: The portrait for the guild hall
+tier: 1
+world: >
+  The merchants' guild wants a portrait of its retiring master for the great
+  hall. They have approached Nell Ashby, a painter with a growing name. The
+  master is vain and the guild wants the portrait to flatter him. Nell wants
+  to paint him as he really is.
+stake: 9000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: fee
+    name: the fee for the portrait
+    unit: "$"
+    options: [3500, 4900, 6200, 7600, 9000]
+  - key: gallery
+    name: The painter may show the portrait in a gallery before it hangs
+    options: ["no", "yes"]
+  - key: nameplate
+    name: The painter's name is on a brass plate beneath the frame
+    options: ["no", "yes"]
+  - key: half_up_front
+    name: Half the fee up front
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: Nell Ashby, the painter
+    reservation: 42   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 61           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [0, 14, 29, 44, 58]
+      gallery: [0, 14]
+      nameplate: [0, 17]
+      half_up_front: [0, 11]
+    brief: >
+      Your rent is due, and this portrait hangs where every rich merchant in
+      the city will see it. You will not paint a lie, and you want the fee to
+      reflect that a true portrait is harder work.
+    secret: >
+      A gallery has asked to show the portrait in its spring exhibition, which
+      would make your name whatever the fee.
+    walk_away: >
+      Take a church commission you have been offered at four thousand five
+      hundred.
+    clock_cost: >
+      Each turn the church commission may go to someone else.
+  responder:
+    role: guild steward
+    reservation: 46   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 72           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [72, 54, 36, 18, 0]
+      gallery: [14, 0]
+      nameplate: [0, 0]
+      half_up_front: [14, 0]
+    brief: >
+      The guild's treasury approved a modest sum and the master wants a grand
+      picture. You need a painter good enough to please him and cheap enough
+      to please the treasurers.
+    secret: >
+      Two other painters you approached have refused, so Nell may be your last
+      good option before the master's retirement dinner.
+    walk_away: >
+      Hire a copyist who paints flattering likenesses for two thousand.
+    clock_cost: >
+      Each turn the retirement dinner draws closer.
+clock:
+  turns: 10

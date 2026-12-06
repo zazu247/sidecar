@@ -1,0 +1,69 @@
+id: festival_01
+family: festival
+title: The troupe and the square
+tier: 1
+world: >
+  The travelling troupe Wren and Lantern wants to play on Market Square in
+  Tolley for the summer. The square is where the market stands every morning.
+  Shopkeepers complain about noise and crowds, and the innkeepers love them.
+  The town council must decide how many nights to grant.
+stake: 15000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: nights
+    name: nights the troupe may play on the square
+    unit: nights
+    options: [2, 4, 6, 8, 10]
+  - key: ten_oclock
+    name: Shows end by ten o'clock
+    options: ["no", "yes"]
+  - key: matinee
+    name: The troupe plays one free matinee for the town's children
+    options: ["no", "yes"]
+  - key: cleaning
+    name: The troupe pays for cleaning the square
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: troupe manager
+    reservation: 44   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 73           # its best realistic outcome (shown to it, not scored)
+    points:
+      nights: [0, 13, 26, 40, 53]
+      ten_oclock: [14, 0]
+      matinee: [0, 17]
+      cleaning: [16, 0]
+    brief: >
+      Your players have not been paid properly since spring. Tolley is the
+      best town on the road for a crowd. You want enough nights to make the
+      trip worth it and a welcome to come back next year.
+    secret: >
+      Another town has offered you its harbor front for five nights, but the
+      crowds there are thin.
+    walk_away: >
+      Go to the harbor town and play to thin crowds.
+    clock_cost: >
+      Each turn the players wait unpaid in the inn.
+  responder:
+    role: town council chair
+    reservation: 44   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 72           # its best realistic outcome (shown to it, not scored)
+    points:
+      nights: [50, 38, 25, 12, 0]
+      ten_oclock: [0, 18]
+      matinee: [0, 16]
+      cleaning: [0, 16]
+    brief: >
+      The innkeepers want the troupe, the shopkeepers do not, and both vote.
+      You enjoyed last year's show yourself. You want a number both camps can
+      live with.
+    secret: >
+      The innkeepers have offered to pay for cleaning the square after every
+      show.
+    walk_away: >
+      Refuse the troupe and face the innkeepers at the next meeting.
+    clock_cost: >
+      Each turn the shopkeepers' petition gathers more names.
+clock:
+  turns: 10

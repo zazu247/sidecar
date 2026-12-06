@@ -1,0 +1,75 @@
+id: treaty_01
+family: treaty
+title: The dry-summer water truce
+tier: 1
+world: >
+  The Lune river runs through the upland town of Harl before it reaches the
+  valley town of Vell. In this dry summer Harl has dammed a mill race and the
+  river below has fallen by half. Vell's orchards are dying and two young men
+  from each town fought at the weir last week. The two mayors have agreed to
+  meet at the old toll house with the county sheriff present.
+stake: 150000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: water
+    name: the water Harl lets past the weir each day
+    unit: thousand litres/day
+    options: [300, 450, 600, 750, 900]
+  - key: weir_keeper
+    name: A shared weir keeper chosen by both towns
+    options: ["no", "yes"]
+  - key: autumn_review
+    name: The truce is reviewed when the autumn rains come
+    options: ["no", "yes"]
+  - key: milling
+    name: Harl's miller grinds Vell's grain at cost this winter
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: mayor of Vell
+    reservation: 45   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 78           # its best realistic outcome (shown to it, not scored)
+    points:
+      water: [0, 10, 20, 31, 41]
+      weir_keeper: [0, 23]
+      autumn_review: [12, 0]
+      milling: [0, 24]
+    brief: >
+      Your orchards are the town's whole living, and every day without water
+      kills more trees that took fifteen years to grow. You also need the
+      young men of both towns to stop fighting before someone dies.
+    secret: >
+      Vell has a second, older well on the north side that could save half the
+      orchards on its own, but using it means admitting it was hidden from the
+      county survey.
+    walk_away: >
+      Take Harl to the county water court, which will rule after the harvest
+      is already lost.
+    clock_cost: >
+      Each turn more trees die and more men talk about going up to the weir at
+      night.
+  responder:
+    role: mayor of Harl
+    reservation: 45   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 89           # its best realistic outcome (shown to it, not scored)
+    points:
+      water: [47, 35, 24, 12, 0]
+      weir_keeper: [0, 20]
+      autumn_review: [0, 22]
+      milling: [11, 0]
+    brief: >
+      The mill race powers the grain mill that feeds Harl through winter. You
+      did not mean to ruin Vell, but your miller says the mill stops below a
+      certain flow. You are ashamed of the fight at the weir.
+    secret: >
+      Your miller exaggerated: the mill can run on half the water it takes now
+      if it runs only at night.
+    walk_away: >
+      Keep the dam and face the county court and Vell's anger for a
+      generation.
+    clock_cost: >
+      Each turn the sheriff's patience shortens and talk of sending deputies
+      to the weir grows.
+clock:
+  turns: 10

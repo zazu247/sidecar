@@ -1,0 +1,81 @@
+id: guild_03
+family: guild
+title: The bell foundry's three-year deal
+tier: 3
+world: >
+  The Ostrow bell foundry and its founders' guild are settling a three-year
+  agreement. A cathedral has ordered a ring of ten bells that will take most
+  of that time to cast. The guild remembers that the last long agreement left
+  them behind prices by the end. The owner remembers that the last strike
+  nearly lost the foundry its name.
+stake: 300000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: wage_rise
+    name: the yearly wage rise for each of the three years
+    unit: "%"
+    options: [1, 3, 5, 7, 9]
+  - key: price_topup
+    name: A price-linked top-up in year three if prices rise above five percent
+    options: ["no", "yes"]
+  - key: inspections
+    name: The guild elder sits in on the cathedral's quality inspections
+    options: ["no", "yes"]
+  - key: names_cast
+    name: Every founder's name is cast into the tenor bell
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: founders' guild elder
+    reservation: 53   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      wage_rise: [0, 12, 24, 36, 48]
+      price_topup: [0, 19]
+      inspections: [0, 17]
+      names_cast: [0, 16]
+    brief: >
+      You are bargaining for three years of young founders who are not in the
+      room. Prices rose eight percent last year. A number that looks generous
+      today may be poverty by the third year, and you will be blamed for it.
+    secret: >
+      The guild's own accountant believes prices will settle at about three
+      percent a year, so a lower rise may be safer than it looks.
+    walk_away: >
+      Refuse the long agreement and bargain year by year, risking a strike in
+      the middle of the cathedral order.
+    clock_cost: >
+      Each turn the younger founders grow more willing to accept the first
+      offer behind your back.
+  responder:
+    role: foundry owner
+    reservation: 52   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 67           # its best realistic outcome (shown to it, not scored)
+    points:
+      wage_rise: [70, 52, 35, 18, 0]
+      price_topup: [15, 0]
+      inspections: [0, 0]
+      names_cast: [0, 15]
+    brief: >
+      The cathedral order is fixed-price for three years, so every point you
+      give is money you cannot recover. You also need the guild steady for the
+      whole order, because a cracked bell costs more than any rise.
+    secret: >
+      The cathedral chapter has hinted it would pay a price adjustment in the
+      third year if bronze costs rise.
+    walk_away: >
+      Bring in founders from abroad on short contracts and risk the quality of
+      the ring.
+    clock_cost: >
+      Each turn the first casting date slips closer without a settled crew.
+clock:
+  turns: 12
+events:
+  - turn: 4
+    text: >
+      The newspaper reports that bread prices rose again this month.
+  - turn: 8
+    text: >
+      A letter from the cathedral chapter asks both sides to confirm the
+      casting schedule by tomorrow.

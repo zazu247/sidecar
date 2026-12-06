@@ -1,0 +1,73 @@
+id: inheritance_01
+family: inheritance
+title: Two heirs to the joinery
+tier: 1
+world: >
+  Old Aldo Ferrin left his joinery workshop to his two children, Ilse and
+  Tomas, with no say in how to split it. Ilse has run the workshop beside him
+  for twelve years. Tomas moved to the city and sends money home but has not
+  held a plane in a decade. The workshop owes the timber merchant for last
+  year's oak.
+stake: 80000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: ilse_share
+    name: Ilse's ownership share of the workshop
+    unit: "%"
+    options: [40, 48, 55, 62, 70]
+  - key: buyout_terms
+    name: Ilse buys out part of Tomas's share over five years from the workshop's profit
+    options: ["no", "yes"]
+  - key: loan_credit
+    name: Tomas's monthly money is counted as a loan the workshop repays
+    options: ["no", "yes"]
+  - key: tools
+    name: Their father's tools are split by choosing one at a time
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: Ilse, the daughter who runs the workshop
+    reservation: 45   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 79           # its best realistic outcome (shown to it, not scored)
+    points:
+      ilse_share: [0, 10, 20, 31, 41]
+      buyout_terms: [0, 23]
+      loan_credit: [11, 0]
+      tools: [0, 25]
+    brief: >
+      You gave up the city and a marriage to keep the workshop alive while
+      your father aged. You want what that work earned, and you want the two
+      apprentices to keep their places. You also love your brother and do not
+      want this to end the family.
+    secret: >
+      Your father promised you in his last winter that the workshop would be
+      yours, but he never wrote it down and no one else heard it.
+    walk_away: >
+      Leave the split to the probate court, which divides it equally and
+      forces a sale within the year.
+    clock_cost: >
+      Each turn the timber merchant's bill gains interest and the apprentices
+      worry about their places.
+  responder:
+    role: Tomas, the son in the city
+    reservation: 47   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 88           # its best realistic outcome (shown to it, not scored)
+    points:
+      ilse_share: [59, 44, 30, 15, 0]
+      buyout_terms: [12, 0]
+      loan_credit: [0, 12]
+      tools: [0, 17]
+    brief: >
+      You sent money home every month for ten years, and some of it paid for
+      the oak the workshop still owes for. You do not want to run a joinery,
+      but you have a family of your own and the share matters to them.
+    secret: >
+      Your city job ends next month and you have told no one, including your
+      wife.
+    walk_away: >
+      Let the probate court split it equally and force a sale.
+    clock_cost: >
+      Each turn brings your last city paycheck closer.
+clock:
+  turns: 10

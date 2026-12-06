@@ -1,0 +1,73 @@
+id: land_01
+family: land
+title: The railway across Dunmore farm
+tier: 1
+world: >
+  The Northern Line wants to lay a branch track across the corner of Dunmore
+  farm to reach the new quarry. The track would split the farm's lower pasture
+  from its only stream. The railway can go around, but that adds two miles of
+  track and a cutting. Mairead Dunmore has farmed the land alone since her
+  husband died.
+stake: 8000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: rent
+    name: the yearly rent for the right of way
+    unit: "$"
+    options: [2000, 3500, 5000, 6500, 8000]
+  - key: cattle_bridge
+    name: The railway builds a cattle bridge over the line
+    options: ["no", "yes"]
+  - key: indexation
+    name: The rent rises with prices every five years
+    options: ["no", "yes"]
+  - key: milk_carriage
+    name: The railway carries the farm's milk to market at cost
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: railway land agent
+    reservation: 44   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 84           # its best realistic outcome (shown to it, not scored)
+    points:
+      rent: [59, 44, 30, 15, 0]
+      cattle_bridge: [8, 0]
+      indexation: [8, 0]
+      milk_carriage: [0, 25]
+    brief: >
+      Your board wants the branch open by summer and has given you a budget
+      for land. Going around costs far more than any rent. You have bought
+      rights of way from a dozen farmers and know some of them felt cheated,
+      and you would rather not leave another one feeling that.
+    secret: >
+      The quarry owners have agreed to pay half of whatever rent you settle,
+      so the railway only carries half the cost.
+    walk_away: >
+      Build the long way around, costing the railway about six thousand a year
+      in extra running.
+    clock_cost: >
+      Each turn the summer opening date gets harder to keep.
+  responder:
+    role: Mairead Dunmore, farmer
+    reservation: 52   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 84           # its best realistic outcome (shown to it, not scored)
+    points:
+      rent: [0, 8, 16, 24, 32]
+      cattle_bridge: [0, 24]
+      indexation: [0, 20]
+      milk_carriage: [0, 24]
+    brief: >
+      The track would make you drive your cattle across the line twice a day
+      to water. You are tired, the farm barely pays, and a steady rent would
+      let you hire a hand. You also do not want to be the widow everyone
+      pities.
+    secret: >
+      You have been thinking of selling the lower pasture next year anyway,
+      because you cannot work it alone.
+    walk_away: >
+      Refuse and let the railway build around, keeping the farm as it is.
+    clock_cost: >
+      Each turn is another day you are not out with the herd.
+clock:
+  turns: 10

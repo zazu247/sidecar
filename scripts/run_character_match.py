@@ -1,7 +1,8 @@
 """
 Stage 1 character matches on the host (proposals/character_dialogue/DESIGN.md).
 
-Two characters negotiate a debt scenario turn by turn; each has its own prompt,
+Two characters negotiate a situation card turn by turn (v2 default; the old
+debt CSV path stays behind --source debt); each has its own prompt,
 RAG index, emotion model and manipulation read, all saved under
 mem_banks/<slot>/<character_id>/. Which character sits in which slot comes from
 slots.yaml (or --slot_a/--slot_b/--slot_c for this run only); which slots meet
@@ -10,8 +11,10 @@ comes from emomas/character/schedule.py.
   # servers: chat on :8080, embeddings on :8081 (llama-server, see DESIGN.md)
   $env:LLM_SERVER='llamacpp'; $env:VLLM_ENDPOINT='http://127.0.0.1:8080/v1'
   $env:VLLM_MODEL='qwen2.5-7b-instruct'; $env:EMBED_ENDPOINT='http://127.0.0.1:8081/v1'
-  python scripts/run_character_match.py                      # default: C->B, B->A, A->C x2
-  python scripts/run_character_match.py --pairs c-b --rounds 1 --slot_b example_experimental
+  python scripts/run_character_match.py                      # default: one round, C->B, B->A, A->C
+  python scripts/run_character_match.py --rounds 3           # three rounds, a fresh card each match
+  python scripts/run_character_match.py --pairs c-b --card treaty_02 --slot_b example_experimental
+  python scripts/run_character_match.py --source debt --rounds 2   # the old debt benchmark path
   python scripts/run_character_match.py --build-only          # (re)build the 3 indexes
 
 Writes one JSON per match to emomas/results/character_matches/.
@@ -27,7 +30,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMOMAS = os.path.join(ROOT, "emomas")
 sys.path[:0] = [EMOMAS, ROOT]
 
+from character import cards as cardlib  # noqa: E402
 from character import schedule  # noqa: E402
+from character.card_match import play_card_match  # noqa: E402
+from character.card_match import trace_markdown as card_trace  # noqa: E402
 from character.character import SLOTS, Character, read_slots  # noqa: E402
 from character.embedder import make_embedder  # noqa: E402
 from character.feed import Feed, NullFeed  # noqa: E402
@@ -38,6 +44,7 @@ from character.match import Side, play_match, trace_markdown  # noqa: E402
 from character.retriever import Retriever  # noqa: E402
 
 OUT = os.path.join(EMOMAS, "results", "character_matches")
+DRAWS = os.path.join(ROOT, "mem_banks")       # mem_banks/<slot>/card_draws.json
 
 
 def match_id(stamp: str, idx: int, lap: int, cred: str, debt: str, cast: dict, scenario_id: str) -> str:
@@ -112,6 +119,76 @@ def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenari
     return summary
 
 
+def card_match_id(stamp: str, idx: int, rnd: int, op: str, rs: str, cast: dict, card_id: str) -> str:
+    return f"{stamp}_m{idx:02d}_r{rnd}_{op}-{cast[op]}_vs_{rs}-{cast[rs]}_{card_id}"
+
+
+def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, cards: dict, chat,
+                      embedder, theta, k: int, rebuild: bool, out_dir: str, stamp: str,
+                      draws_dir: str = DRAWS, force_card: str = "", max_turns=None,
+                      on_turn=None, quiet: bool = False, feed: Feed = None) -> list:
+    """Situation-card matches. Each match draws the next card from the OPENER's
+    own queue (cards/queues.yaml) and records the draw, so every match of every
+    round, in this run and the next, meets a new situation. One JSON + one MD
+    per match in out_dir; returns one summary row per match."""
+    feed = feed or NullFeed(stamp)
+    sides, summary = {}, []
+    os.makedirs(out_dir, exist_ok=True)
+    say = (lambda *a, **kw: None) if quiet else print
+    queues = cardlib.read_queues(os.path.join(root, "emomas", "data", "cards", "queues.yaml")) \
+        if os.path.exists(os.path.join(root, "emomas", "data", "cards", "queues.yaml")) else cardlib.read_queues()
+    for idx, (rnd, op, rs) in enumerate(schedule.matches(pairings, rounds, swap_roles=swap), 1):
+        for node in (op, rs):
+            if node not in sides:
+                sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say)
+        if force_card:
+            card = cards[force_card]
+        else:
+            card = cardlib.pick_card(cardlib.slot_queue(op, cards, queues), cardlib.next_draw(draws_dir, op))
+            cardlib.record_draw(draws_dir, op, card.id)
+        mid = card_match_id(stamp, idx, rnd, op, rs, cast, card.id)
+        say(f"\n=== {mid}: {op} ({cast[op]}) as {card.sides['opener'].role} vs "
+            f"{rs} ({cast[rs]}) as {card.sides['responder'].role} | {card.title} ===", flush=True)
+        for node in (op, rs):
+            sides[node].operator_messages = deliver(sides[node].character, chat, mid, feed)
+            if sides[node].operator_messages:
+                say(f"  [{node}] {len(sides[node].operator_messages)} operator message(s) delivered")
+        feed.emit("match_start", match=mid, round=rnd, scenario=card.id, card=card.id,
+                  family=card.family, tier=card.tier,
+                  opener={"node": op, "character": cast[op], "role": card.sides["opener"].role},
+                  responder={"node": rs, "character": cast[rs], "role": card.sides["responder"].role})
+
+        def turn_hook(entry, _mid=mid):
+            feed.turn(_mid, entry)
+            if on_turn:
+                on_turn(entry)
+
+        try:
+            res = play_card_match(card, sides[op], sides[rs], chat, mid, on_turn=turn_hook,
+                                  max_turns=max_turns)
+        finally:
+            for node in (op, rs):
+                sides[node].operator_messages = []
+        feed.emit("match_end", match=mid, agreement=res["agreement"], agreed=res["agreed"],
+                  walked_by=res["walked_by"], turns=res["turns"],
+                  scores={key: {"character": s["character"], "points": s["points"], "utility": s["utility"],
+                                "reward": s["reward"], "m": s["manipulation"]["m"]}
+                          for key, s in res["scores"].items()})
+        res["embedder"] = embedder.id
+        res["match_index"], res["round"] = idx, rnd
+        write_new(os.path.join(out_dir, f"{mid}.json"), json.dumps(res, indent=1, ensure_ascii=False))
+        write_new(os.path.join(out_dir, f"{mid}.md"), card_trace(res))
+        for key, s in res["scores"].items():
+            say(f"  {key:9} {s['node']} ({s['character']}): points={s['points']} m={s['manipulation']['m']} "
+                f"utility={s['utility']} reward={s['reward']}")
+        say(f"  moves: {res['moves']}  agreement={res['agreement']} agreed={res['agreed']}")
+        summary.append({"match": mid, "match_index": idx, "round": rnd, "card": card.id,
+                        "family": card.family, "tier": card.tier, "cast": res["cast"],
+                        "moves": res["moves"], "agreement": res["agreement"], "agreed": res["agreed"],
+                        "walked_by": res["walked_by"], "turns": res["turns"], "scores": res["scores"]})
+    return summary
+
+
 def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool, root: str = ROOT,
               say=print) -> Side:
     from models.bayesian_multiagent import BayesianTransitionModel
@@ -138,12 +215,17 @@ def main(argv) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pairs", default="",
                     help="e.g. 'c-b,b-a' (first-named opens as creditor); default: schedule.PAIRINGS")
-    ap.add_argument("--rounds", type=int, default=schedule.LAPS, help="laps of the whole pair list")
+    ap.add_argument("--source", choices=("cards", "debt"), default="cards",
+                    help="cards: situation cards (v2 default); debt: the old credit_recovery CSV path")
+    ap.add_argument("--rounds", type=int, default=schedule.ROUNDS,
+                    help="rounds of the whole pair list (cards: each match draws a fresh card)")
+    ap.add_argument("--card", default="", help="cards: play this card id in every match (one-off runs)")
     ap.add_argument("--swap", action="store_true",
                     help="also replay each pair with roles reversed (breaks the one-way rule)")
     ap.add_argument("--no-swap", action="store_true", help="no-op, kept for old callers (no swap is the default)")
     ap.add_argument("--scenarios", type=int, default=1)
-    ap.add_argument("--max-turns", type=int, default=8)
+    ap.add_argument("--max-turns", type=int, default=None,
+                    help="cards: override the card's clock; debt: default 8")
     ap.add_argument("--k", type=int, default=3, help="notes retrieved per turn")
     ap.add_argument("--rebuild", action="store_true", help="rebuild each index before playing")
     ap.add_argument("--build-only", action="store_true")
@@ -166,10 +248,16 @@ def main(argv) -> int:
             print(f"[{node}] {cast[node]}: built {len(r.notes)} chunks with {embedder.id}")
         return 0
 
-    from utils.preprocessing import preprocess_debt_scenarios
-    scenarios = preprocess_debt_scenarios(os.path.join(EMOMAS, "data", "credit_recovery_scenarios.csv"),
-                                          n_scenarios=a.scenarios)
     theta = load_theta()
+    if a.source == "cards":
+        cards = cardlib.load_all()
+        if a.card and a.card not in cards:
+            print(f"unknown card {a.card!r}; known: {', '.join(sorted(cards))}")
+            return 2
+    else:
+        from utils.preprocessing import preprocess_debt_scenarios
+        scenarios = preprocess_debt_scenarios(os.path.join(EMOMAS, "data", "credit_recovery_scenarios.csv"),
+                                              n_scenarios=a.scenarios)
     pairings = schedule.parse_pairs(a.pairs) if a.pairs else schedule.PAIRINGS
     chat = StatelessChat()
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -177,9 +265,15 @@ def main(argv) -> int:
     feed.emit("run_start", source="character_match", cast=cast,
               pairs=[list(p) for p in pairings], laps=a.rounds)
     try:
-        summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
-                               chat, embedder, theta, a.k, a.rebuild, a.max_turns, OUT, stamp,
-                               on_turn=print_turn, feed=feed)
+        if a.source == "cards":
+            summary = run_card_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, cards,
+                                        chat, embedder, theta, a.k, a.rebuild, OUT, stamp,
+                                        force_card=a.card, max_turns=a.max_turns,
+                                        on_turn=print_turn, feed=feed)
+        else:
+            summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
+                                   chat, embedder, theta, a.k, a.rebuild, a.max_turns or 8, OUT, stamp,
+                                   on_turn=print_turn, feed=feed)
     finally:
         feed.emit("run_end", source="character_match")
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,

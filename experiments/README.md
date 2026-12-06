@@ -33,10 +33,10 @@ match:
 |---|---|
 | `slots.a/b/c` | character id seated in node_a/b/c for this run (overrides `slots.yaml`) |
 | `match.pairs` | which slots meet, e.g. `"a-b,b-c,c-a"` |
-| `match.rounds` | rounds per pairing |
+| `match.rounds` | rounds of the loop; each match draws a fresh situation card from the opener's queue (never a replay) |
 | `match.swap` | replay each pairing with roles swapped |
-| `match.scenarios` | number of debt scenarios per match |
-| `match.max_turns` | turns per match |
+| `match.scenarios` | debt path only (`--source debt`): number of debt scenarios per match |
+| `match.max_turns` | turns per match on the debt path; situation cards use their own clock (8 to 14 turns) |
 | `match.k` | notes retrieved per turn; **`0` turns retrieval off** |
 | `run.reset_at_start` | `true`: move each seated character's `emotion_model.json` and `wins.jsonl` to `mem_banks/_archive/<run_id>/<slot>/<character>/` and rebuild its RAG index. `false`: keep state, so learning also carries across runs |
 | `run.seed` | best effort: sets `PYTHONHASHSEED` (and `--seed` if the match script ever accepts it) |

@@ -1,0 +1,82 @@
+id: treaty_03
+family: treaty
+title: The lake quota
+tier: 3
+world: >
+  Two shore towns fish Lake Merin, and the county has capped the total catch
+  after the pike nearly vanished. Westmere and Eastholt must split the quota
+  between them or the county will close the lake for a season. Eastholt broke
+  the last agreement by fishing at night. Westmere says it has proof, and
+  Eastholt says that proof is a lie.
+stake: 200000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: east_share
+    name: Eastholt's share of the lake's catch quota
+    unit: "%"
+    options: [30, 38, 45, 52, 60]
+  - key: warden
+    name: A shared lake warden paid by both towns who logs every catch
+    options: ["no", "yes"]
+  - key: night_ban
+    name: Night fishing banned by both towns, with nets seized for a breach
+    options: ["no", "yes"]
+  - key: review
+    name: The split is reviewed in two years against the warden's logs
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: Westmere harbor reeve
+    reservation: 61   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      east_share: [57, 43, 28, 14, 0]
+      warden: [0, 21]
+      night_ban: [0, 12]
+      review: [10, 0]
+    brief: >
+      Westmere kept the last agreement and its fishers paid for it while
+      Eastholt cheated. You want a split that admits that, and a way to make
+      sure it does not happen again. Closing the lake would hurt Westmere's
+      smokehouses badly.
+    secret: >
+      Your proof is one fisher's word about lights on the water; you have no
+      catch records to show it.
+    walk_away: >
+      Let the county close the lake for a season and live on the smokehouses'
+      stores.
+    clock_cost: >
+      Each turn brings the county's deadline a day closer.
+  responder:
+    role: Eastholt fishers' alderman
+    reservation: 61   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 69           # its best realistic outcome (shown to it, not scored)
+    points:
+      east_share: [0, 10, 20, 31, 41]
+      warden: [0, 30]
+      night_ban: [13, 0]
+      review: [0, 16]
+    brief: >
+      Eastholt has more boats and more mouths to feed than Westmere. Some of
+      your fishers did break the last agreement and you are ashamed of it, but
+      the town as a whole should not starve for a few men's fault.
+    secret: >
+      Eastholt's council has already punished the night fishers privately and
+      seized their nets.
+    walk_away: >
+      Let the county close the lake and send Eastholt's young fishers to work
+      the sea boats.
+    clock_cost: >
+      Each turn the Eastholt boats sit idle at the jetty.
+clock:
+  turns: 12
+events:
+  - turn: 4
+    text: >
+      A county officer arrives and says the lake closes in three days if there
+      is no signed split.
+  - turn: 9
+    text: >
+      A Westmere fisher admits in the tavern that he did not actually see
+      Eastholt boats that night, only lights.
