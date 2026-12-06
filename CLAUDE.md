@@ -196,6 +196,31 @@ own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
   per-match outcomes. It orders which scenarios are presented and changes no
   paper math.
 
+- **Umbrella & Guardrails Bayesian protocol traces (Addi, 2026-12-06;
+  `emomas/dataset/umbrella.py`, `umbrella_store.py`).** A generator that runs
+  the five-stage protocol (executive signal → umbrella → N workers) over this
+  pod's own scenarios and stores every tick beside the master dataset, in
+  `emomas_umbrella_episode` and `emomas_umbrella_tick` (FK to `global_id`):
+  1. guardrail mask = truncated prior `P_valid(a) ∝ P(a)·I(a ∈ C_i)`; C_i is the
+     scenario's concession budget B_i, its clock, and a standing **no-coercion**
+     rule (the coercive move is always masked; EmoMAS reduces manipulation, §2);
+  2. shock absorber = Bayesian CUSUM `L_t = max(0, L_{t-1} + ln BF_t)`, ψ
+     forwarded only at `L_t ≥ τ_shift`, then reset;
+  3. Thompson sampling over per-move Beta posteriors, argmax of the aligned
+     utility `U = (1−λ)R_local + λR_global − γc(a)` within C_i and B_i;
+  4. surprisal `S = −ln P(o | a, D)` escalates at `S ≥ τ_esc` or a guardrail
+     violation;
+  5. blameless Beta update; on an escalation with `KL(post ‖ prior) ≥ τ_drift`
+     the umbrella tightens C_i (shrinks B_i, may mask the move; never the safe
+     `hold`), never overrides the worker's choice.
+  It changes no master-dataset row, origin, sampling or scoring math.
+  `scripts/generate_umbrella_traces.py` generates and exports JSONL
+  (`emomas.umbrella_trace/v1`: numbers and move names only, no scenario text or
+  ids beyond `global_id`). The export is a local file; the consumer is outside
+  this repo and ARTEX stays out of scope (§0). Design:
+  `proposals/umbrella_guardrails/DESIGN.md`.
+  *Check:* `python emomas/dataset/selftest_umbrella.py`.
+
 ---
 
 ## 6b. Reward-gated learning — `./verifier/` (negotiation only)

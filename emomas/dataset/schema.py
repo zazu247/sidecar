@@ -79,3 +79,7 @@ def apply_schema(conn, backend: str = "sqlite") -> None:
     for ix in _INDEXES:
         cur.execute(ix)
     conn.commit()
+    # Umbrella & Guardrails protocol traces live beside the master dataset
+    # (umbrella_store.py); they reference it, so they are created after it.
+    from .umbrella_store import apply_umbrella_schema
+    apply_umbrella_schema(conn, backend)
