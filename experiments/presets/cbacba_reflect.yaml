@@ -1,0 +1,16 @@
+# Inherits base.yaml. The cbacba loop (C->B, B->A, A->C, two laps, no swap,
+# grace in C) with private reflection switched on: each character collects
+# itself alone before every match (200 tokens) and before every line (100
+# tokens). Reflections stay in that character's own prompts, never relayed.
+run:
+  name: cbacba_reflect
+slots:
+  a: fool_of_the_endless
+  b: van_hohenheim
+  c: grace
+match:
+  pairs: "c-b,b-a,a-c"
+  rounds: 2                # two laps of the loop
+  swap: false
+  prematch_reflect_tokens: 200
+  turn_reflect_tokens: 100

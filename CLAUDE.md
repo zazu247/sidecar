@@ -231,6 +231,13 @@ in `emomas/character/schedule.py`).
   gitignored `docker-compose.slots.yml`; use `-f docker-compose.sidecar.yml -f
   docker-compose.slots.yml`). `check_isolation.py` fails if a pod's mounts do
   not match `slots.yaml`, mount another slot's state or another character.
+- **Private reflection (optional, 0 = off):** `match.prematch_reflect_tokens`
+  (one call per side before each match: an intention kept in that side's own
+  prompts for the match) and `match.turn_reflect_tokens` (one call before each
+  line: how it feels, what it wants, how it will sound; used for that line
+  only). Built from that side's own state only, stateless with the cache
+  cleared, never relayed or scored. base and `cbacba` are 0/0;
+  `cbacba_reflect` is 200/100.
 - **Stateless calls:** exactly one system message (character + retrieved notes
   + its role override) and one user message (role template + dialog so far).
 - **Cache clearing** (`LLM_SERVER=llamacpp` only; vLLM untouched): every chat and

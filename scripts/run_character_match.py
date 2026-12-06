@@ -52,7 +52,8 @@ def write_new(path: str, text: str) -> None:
 
 def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenarios, chat, embedder,
                  theta, k: int, rebuild: bool, max_turns: int, out_dir: str, stamp: str,
-                 on_turn=None, quiet: bool = False) -> list:
+                 on_turn=None, quiet: bool = False, prematch_reflect_tokens: int = 0,
+                 turn_reflect_tokens: int = 0) -> list:
     """Play every match of the schedule; one JSON + one MD per match in out_dir.
     Returns one summary row per match, in play order."""
     sides, summary = {}, []
@@ -67,7 +68,9 @@ def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenari
             idx += 1
             mid = match_id(stamp, idx, lap, cred, debt, cast, sc["id"])
             say(f"\n=== {mid}: {cred} ({cast[cred]}) creditor vs {debt} ({cast[debt]}) debtor ===", flush=True)
-            res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=max_turns, on_turn=on_turn)
+            res = play_match(sc, sides[cred], sides[debt], chat, mid, max_turns=max_turns, on_turn=on_turn,
+                             prematch_reflect_tokens=prematch_reflect_tokens,
+                             turn_reflect_tokens=turn_reflect_tokens)
             res["embedder"] = embedder.id
             res["match_index"], res["lap"] = idx, lap
             write_new(os.path.join(out_dir, f"{mid}.json"), json.dumps(res, indent=1, ensure_ascii=False))
@@ -115,6 +118,10 @@ def main(argv) -> int:
     ap.add_argument("--scenarios", type=int, default=1)
     ap.add_argument("--max-turns", type=int, default=8)
     ap.add_argument("--k", type=int, default=3, help="notes retrieved per turn")
+    ap.add_argument("--prematch-reflect-tokens", type=int, default=0,
+                    help="private reflection budget per side before each match (0 = off)")
+    ap.add_argument("--turn-reflect-tokens", type=int, default=0,
+                    help="private reflection budget before each line (0 = off)")
     ap.add_argument("--rebuild", action="store_true", help="rebuild each index before playing")
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--no-fallback", action="store_true", help="fail instead of using the hashing embedder")
@@ -142,7 +149,9 @@ def main(argv) -> int:
     chat = StatelessChat()
     stamp = time.strftime("%Y%m%d_%H%M%S")
     summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios, chat,
-                           embedder, theta, a.k, a.rebuild, a.max_turns, OUT, stamp, on_turn=print_turn)
+                           embedder, theta, a.k, a.rebuild, a.max_turns, OUT, stamp, on_turn=print_turn,
+                           prematch_reflect_tokens=a.prematch_reflect_tokens,
+                           turn_reflect_tokens=a.turn_reflect_tokens)
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
                       "matches": len(summary)}, indent=1))
     return 0

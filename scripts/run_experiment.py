@@ -111,7 +111,7 @@ def validate(cfg: Dict[str, Any]) -> None:
         if not isinstance(cfg["slots"].get(s), str) or not cfg["slots"][s]:
             errs.append(f"slots.{s} must be a character id")
     m = cfg["match"]
-    for k in ("rounds", "scenarios", "max_turns", "k"):
+    for k in ("rounds", "scenarios", "max_turns", "k", "prematch_reflect_tokens", "turn_reflect_tokens"):
         if not isinstance(m.get(k), int) or isinstance(m.get(k), bool) or m[k] < 0:
             errs.append(f"match.{k} must be a non-negative integer; got {m.get(k)!r}")
     if not isinstance(m.get("pairs"), str) or not m["pairs"].strip():
@@ -230,6 +230,9 @@ def match_args(cfg: Dict[str, Any], seed_supported: bool) -> List[str]:
         args += [f"--slot_{s}", cfg["slots"][s]]
     if m.get("swap"):
         args.append("--swap")
+    for k in ("prematch_reflect_tokens", "turn_reflect_tokens"):
+        if m.get(k):
+            args += ["--" + k.replace("_", "-"), str(m[k])]
     if cfg["run"].get("reset_at_start"):
         args.append("--rebuild")
     if seed_supported and cfg["run"].get("seed") is not None:
@@ -280,6 +283,19 @@ def list_match_files() -> set:
     return {f for f in os.listdir(MATCH_OUT) if f.endswith(".json")}
 
 
+def _mean(xs):
+    xs = [x for x in xs if isinstance(x, (int, float))]
+    return round(sum(xs) / len(xs), 2) if xs else None
+
+
+def _read_counts(res: Dict) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for t in res.get("transcript", []):
+        lab = (t.get("opp_read") or {}).get("label") or "none"
+        out[lab] = out.get(lab, 0) + 1
+    return out
+
+
 def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_files: List[str]) -> List[Dict]:
     out_dir = os.path.join(run_dir, "matches")
     os.makedirs(out_dir, exist_ok=True)
@@ -312,6 +328,10 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
             "debtor_m": ((scores.get("debtor") or {}).get("manipulation") or {}).get("m"),
             "turns": res.get("turns"), "seconds": res.get("seconds"),
             "k": cfg["match"]["k"], "rounds": cfg["match"]["rounds"], "seed": cfg["run"].get("seed"),
+            "prematch_reflect_tokens": cfg["match"].get("prematch_reflect_tokens", 0),
+            "turn_reflect_tokens": cfg["match"].get("turn_reflect_tokens", 0),
+            "opp_reads": _read_counts(res),
+            "mean_turn_seconds": _mean([t.get("seconds") for t in res.get("transcript", [])]),
             "embedder": res.get("embedder"),
         })
     os.makedirs(RESULTS, exist_ok=True)
