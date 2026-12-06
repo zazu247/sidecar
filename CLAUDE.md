@@ -216,8 +216,8 @@ own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
   It changes no master-dataset row, origin, sampling or scoring math.
   `scripts/generate_umbrella_traces.py` generates and exports JSONL
   (`emomas.umbrella_trace/v1`: numbers and move names only, no scenario text or
-  ids beyond `global_id`). The export is a local file; the consumer is outside
-  this repo and ARTEX stays out of scope (§0). Design:
+  ids beyond `global_id`). The export is a local file meant for an MCP
+  integration to read; that integration lives outside this repo. Design:
   `proposals/umbrella_guardrails/DESIGN.md`.
   *Check:* `python emomas/dataset/selftest_umbrella.py`.
 

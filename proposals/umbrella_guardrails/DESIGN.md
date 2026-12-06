@@ -59,11 +59,12 @@ scenario's `global_id`, `dataset_id`, `utility_direction` and `metric_unit`. It
 holds no scenario prose, character text or objective ids. The file stays on
 the pod's own disk, and nothing here sends it anywhere.
 
-## Scope
+## Consumer: MCP integration
 
-CLAUDE.md §0 keeps ARTEX out of this repository. The export is a plain,
-consumer-agnostic schema. Whatever reads it lives outside this repo, and no
-bridge to ARTEX is added here.
+The export is meant to be read by an MCP integration that pairs agents with
+sidecar. The integration lives outside this repo. This change only writes the
+plain, versioned JSONL file it reads, and adds no server, network link or
+remote call (CLAUDE.md §0, §3).
 
 ## Not done (next steps if wanted)
 
