@@ -262,8 +262,11 @@ class Character:
     def prompt(self) -> str:
         return render_prompt(self.spec, self.node_id)
 
-    def system_message(self, notes: List[Any], role: Optional[str] = None) -> str:
-        """Character prompt (+ its role override) plus the notes retrieved for this turn."""
+    def system_message(self, notes: List[Any], role: Optional[str] = None,
+                       operator_messages: Optional[List[str]] = None) -> str:
+        """Character prompt (+ its role override), the notes retrieved for this turn,
+        and any operator messages delivered for this cycle (character/inbox.py)."""
+        from .inbox import render_for_prompt
         msg = self.prompt
         extra = (self.spec.get("role_overrides") or {}).get(role or "")
         if extra:
@@ -272,7 +275,7 @@ class Character:
             lines = "\n".join(f"- ({n.title}) {n.text}" for n in notes)
             msg += ("\n\n## Your own notes for this moment (retrieved; use them only if they fit)\n"
                     + lines)
-        return msg
+        return msg + render_for_prompt(operator_messages or [])
 
     # ---- private files ----
     def path(self, *parts: str) -> str:

@@ -109,6 +109,9 @@ class Side:
     retriever: Any             # Retriever over this character's own index
     theta: Any = None
     k: int = 3
+    # operator messages delivered for the current cycle (character/inbox.py);
+    # set by the runner before a match and cleared after it, not by start()
+    operator_messages: List[str] = field(default_factory=list)
     # per-match, reset by start()
     role: str = ""
     target: float = 0.0
@@ -203,7 +206,7 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
         evaluation = evaluation_line(read, pressure, me.role, my_prev, their_last,
                                      me.target, me.direction)
         user += "\n\n" + evaluation + OFFER_INSTRUCTION
-        system = me.character.system_message(notes, me.role)
+        system = me.character.system_message(notes, me.role, me.operator_messages)
         raw, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7),
                                   max_tokens=200)
         text, move, offer = parse_move(raw)
@@ -227,6 +230,7 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
                  "opp_emotion": read["label"], "opp_read": read,
                  "opp_manip_read": pressure, "evaluation": evaluation,
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
+                 "operator_messages": len(me.operator_messages),
                  "system_chars": len(system), "cache": info}
         history.append(entry)
         if on_turn:
