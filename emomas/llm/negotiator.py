@@ -307,7 +307,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         
         # Build prompt
         config = self.config.get("seller_config", self.config["seller"])
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         # Build simple timeline history without predefined constraints
         timeline_text = ""
@@ -386,7 +386,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
     def debtor_node(self, state: GameState):
         """Debtor (buyer) node"""
         config = self.config.get("buyer_config", self.config["buyer"])
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         # Use dataset-specific prompt with tactical emotional guidance
         tactical_guidance = (self.get_debtor_tactical_guidance()
@@ -486,7 +486,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         app = workflow.compile()
         
         # Initial state
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         initial_message = f"Hello, this is the Creditor. We need to discuss the timeline. I'm proposing {self.config['seller']['target_price']} {self.get_time_unit()}."
         

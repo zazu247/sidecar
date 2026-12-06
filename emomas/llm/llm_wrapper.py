@@ -637,30 +637,6 @@ class LLMWrapper:
         """Clean up GPU memory (for offline models)"""
         if hasattr(self.model, 'cleanup'):
             self.model.cleanup()
-        elif hasattr(self.model, 'unload_model'):
-            self.model.unload_model()
-        elif hasattr(self.model, 'model') and hasattr(self.model.model, 'to'):
-            # Move offline model to CPU to free GPU memory
-            try:
-                if TRANSFORMERS_AVAILABLE and torch.cuda.is_available():
-                    print(f"🧹 Cleaning up GPU memory for {self.role}...")
-                    self.model.model.to('cpu')
-                    torch.cuda.empty_cache()
-                    print(f"✅ GPU memory cleaned for {self.role}")
-            except Exception as e:
-                print(f"⚠️ Failed to cleanup GPU memory for {self.role}: {e}")
-    
-    def __del__(self):
-        """Destructor to ensure cleanup"""
-        try:
-            self.cleanup()
-        except:
-            pass  # Ignore errors during destruction
-    
-    def cleanup(self):
-        """Clean up GPU memory (for offline models)"""
-        if hasattr(self.model, 'cleanup'):
-            self.model.cleanup()
         elif hasattr(self.model, 'model') and hasattr(self.model.model, 'to'):
             # Move offline model to CPU to free GPU memory
             try:

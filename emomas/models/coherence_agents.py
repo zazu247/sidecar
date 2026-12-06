@@ -47,7 +47,6 @@ class CoherenceEmotionModel(BaseEmotionModel):
         
         # Extract context
         round_num = model_state.get('round', 1)
-        debtor_emotion = self._normalize_emotion(model_state.get('debtor_emotion', 'neutral'))
         gap_size = model_state.get('gap_size', 0)
         # Gap relative to the target, so days / minutes / bedtime-minutes compare
         # alike (the old 25 / 10 thresholds were in days).
@@ -55,7 +54,6 @@ class CoherenceEmotionModel(BaseEmotionModel):
         gap_ratio = (gap_size / abs(target)) if target else None
         gap_is_large = gap_ratio > 0.25 if gap_ratio is not None else gap_size > 25
         gap_is_small = gap_ratio < 0.10 if gap_ratio is not None else gap_size < 10
-        debt_amount = model_state.get('debt_amount', 10000)
         
         # Determine negotiation phase
         self.negotiation_phase = self._determine_phase(round_num)

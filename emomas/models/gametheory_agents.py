@@ -42,7 +42,6 @@ class NashEquilibriumEmotionModel(BaseEmotionModel):
     def _initialize_payoff_matrix(self):
         """Initialize empirical payoff matrix based on emotion psychology"""
         emotions = self.emotions
-        n = len(emotions)
         
         # Initialize with domain knowledge
         payoffs = {}
@@ -686,37 +685,6 @@ class StrategicDominanceModel(BaseEmotionModel):
         """Reset model for new scenario"""
         # Keep dominance matrix and strategy performance but reset current tracking
         pass  # Strategic dominance doesn't need per-scenario reset
-
-
-def run_gametheory_experiment(
-    scenarios: List[Dict[str, Any]],
-    iterations: int = 5,
-    model_creditor: str = "gpt-4o-mini",
-    model_debtor: str = "gpt-4o-mini",
-    debtor_emotion: str = "neutral",
-    debtor_model_type: str = "vanilla",
-    max_dialog_len: int = 30,
-    out_dir: str = "results/gametheory"
-) -> Dict[str, Any]:
-    """Run Game Theory experiment - defaults to Nash Equilibrium"""
-    
-    # Create output directory
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir, exist_ok=True)
-    
-    print("🎯 Running Game Theory Experiment - Nash Equilibrium")
-    
-    # Use Nash Equilibrium by default
-    return run_nash_equilibrium_experiment(
-        scenarios=scenarios,
-        iterations=iterations,
-        model_creditor=model_creditor,
-        model_debtor=model_debtor,
-        debtor_emotion=debtor_emotion,
-        debtor_model_type=debtor_model_type,
-        max_dialog_len=max_dialog_len,
-        out_dir=out_dir
-    )
 
 
 def run_gametheory_experiment(
