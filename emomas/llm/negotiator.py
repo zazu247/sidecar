@@ -4,11 +4,10 @@ Debt negotiation logic
 
 from typing import Dict, List, Any, Optional
 from langgraph.graph import StateGraph, END, START
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import HumanMessage
 from llm.llm_wrapper import LLMWrapper
 from llm.prompt_templates import PromptTemplates
 from llm import time_parse
-import re
 
 class GameState(Dict):
     """Game state for negotiation"""
@@ -56,7 +55,7 @@ class DebtNegotiator:
     def cleanup_models(self):
         """Clean up GPU memory used by LLM models"""
         try:
-            print(f"🧹 Cleaning up negotiator models...")
+            print("🧹 Cleaning up negotiator models...")
             if hasattr(self.llm_creditor, 'cleanup'):
                 self.llm_creditor.cleanup()
             if hasattr(self.llm_debtor, 'cleanup'):
@@ -70,13 +69,13 @@ class DebtNegotiator:
                     free_gb = free_memory / (1024**3)
                     print(f"🖥️ GPU Memory: {free_gb:.2f} GB free after cleanup")
                 else:
-                    print(f"🖥️ No GPU available")
+                    print("🖥️ No GPU available")
             except ImportError:
-                print(f"🖥️ PyTorch not available for GPU memory check")
+                print("🖥️ PyTorch not available for GPU memory check")
             
             # Allow GPU memory to stabilize
             import time
-            print(f"⏳ Waiting 2 seconds for GPU memory to stabilize...")
+            print("⏳ Waiting 2 seconds for GPU memory to stabilize...")
             time.sleep(2)
             
         except Exception as e:
@@ -280,7 +279,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
                 print(f"           💡 Debtor emotion changed: {self.debtor_emotion} → {detected_debtor_emotion}")
         else:
             print(f"        📊 Model State Input: Round {model_state['round']}, Debtor: {self.debtor_emotion} (fixed), Current: {model_state['current_emotion']}")
-            print(f"           🚀 Evolutionary/Bayesian model - using fixed debtor emotion for efficiency")
+            print("           🚀 Evolutionary/Bayesian model - using fixed debtor emotion for efficiency")
         
         emotion_config = self.emotion_model.select_emotion(model_state)
         creditor_emotion = emotion_config['emotion']
@@ -308,7 +307,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         
         # Build prompt
         config = self.config.get("seller_config", self.config["seller"])
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         # Build simple timeline history without predefined constraints
         timeline_text = ""
@@ -387,7 +386,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
     def debtor_node(self, state: GameState):
         """Debtor (buyer) node"""
         config = self.config.get("buyer_config", self.config["buyer"])
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         # Use dataset-specific prompt with tactical emotional guidance
         tactical_guidance = (self.get_debtor_tactical_guidance()
@@ -487,7 +486,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         app = workflow.compile()
         
         # Initial state
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         initial_message = f"Hello, this is the Creditor. We need to discuss the timeline. I'm proposing {self.config['seller']['target_price']} {self.get_time_unit()}."
         

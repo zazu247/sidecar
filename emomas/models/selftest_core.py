@@ -1,5 +1,5 @@
 """
-EmoMAS core checks (BUGFIX_PLAN items 7-13). Run from emomas/:  python models/selftest_core.py
+EmoMAS core checks (docs/bugfix-log-2026-12-05.md items 7-13). Run from emomas/:  python models/selftest_core.py
 
 No LLM is called. If langgraph / langchain are not installed (a bare venv), small
 stand-ins are registered so the negotiator modules import; the pod image has the
@@ -232,10 +232,12 @@ def t_qlearning_baseline():
     from models.rl_agents import QLearningEmotionModel
     m = QLearningEmotionModel(seed=0)
     keys = []
+    current = "neutral"
     for r, d in enumerate(["neutral", "angry", "fear"], start=1):
         out = m.select_emotion({"round": r, "debtor_emotion": d,
-                                "current_emotion": "neutral" if r == 1 else out["emotion"],
+                                "current_emotion": current,
                                 "gap_size": 5.0, "target_value": 30.0})
+        current = out["emotion"]
         keys.append(out["state_key"])
         check(out["emotion"] in m.emotions, "name returned")
     check(keys[0] == "N|N|early|small" and keys[2].split("|")[2] == "crisis", f"state key {keys}")

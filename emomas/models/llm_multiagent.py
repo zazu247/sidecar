@@ -7,13 +7,12 @@ using Bayesian probability to optimize emotional state transitions in negotiatio
 import numpy as np
 from typing import Dict, List, Any, Tuple, Optional
 from dataclasses import dataclass
-from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 from collections import defaultdict
 import warnings
 warnings.filterwarnings('ignore')
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 from llm import time_parse
 
 # Emotion definitions matching your paper
@@ -717,7 +716,7 @@ Return JSON array with 7 items - one for each emotion."""
                             'strategic_value': assessment['strategic_value']
                         }
                 
-                print(f"        🤔 EmotionalCoherence LLM analysis complete")
+                print("        🤔 EmotionalCoherence LLM analysis complete")
                 
             except Exception as e:
                 print(f"⚠️ LLM coherence check failed: {e}")
@@ -1102,7 +1101,7 @@ class GPTEnhancedBayesianTransitionModel:
         }
         
         print(f"🧠 Using SIMPLIFIED GPT Orchestrator ({gpt_model})")
-        print(f"   Mode: LLM reasoning only, no optimization")
+        print("   Mode: LLM reasoning only, no optimization")
     
     # ... [rest of the class remains the same] ...
     
@@ -1180,7 +1179,7 @@ class GPTEnhancedBayesianTransitionModel:
         """Build simple explanation"""
         lines = []
         
-        lines.append(f"🤖 GPT REASONING BETWEEN AGENTS")
+        lines.append("🤖 GPT REASONING BETWEEN AGENTS")
         lines.append(f"Emotion: {EMOTION_NAMES[previous_emotion]} → {EMOTION_NAMES[result['selected_emotion']]}")
         lines.append(f"Round {context.round_number}, {context.negotiation_phase} phase")
         lines.append(f"Debtor: {EMOTION_NAMES[context.debtor_emotion]}")
@@ -1373,7 +1372,7 @@ def run_gpt_orchestrator_experiment(
     print("="*80)
     print(f"Iterations: {iterations}")
     print(f"Scenarios: {len(scenarios)}")
-    print(f"Mode: Detailed logging enabled")
+    print("Mode: Detailed logging enabled")
     print("="*80)
     
     for iteration in range(iterations):
@@ -1641,7 +1640,7 @@ def run_gpt_orchestrator_experiment(
     print("="*80)
     
     stats = results['summary_statistics']
-    print(f"\n🎯 PERFORMANCE METRICS:")
+    print("\n🎯 PERFORMANCE METRICS:")
     
     # Print statistical analysis with CIs if available
     if 'statistical_analysis' in results:
@@ -1651,20 +1650,20 @@ def run_gpt_orchestrator_experiment(
         print(f"  Collection Rate:     {stats['collection_rate']['mean']:.3f} ± {stats['collection_rate']['std']:.3f}")
         print(f"  Negotiation Rounds:  {stats['negotiation_rounds']['mean']:.1f} ± {stats['negotiation_rounds']['std']:.1f}")
     
-    print(f"\n🎭 EMOTION ANALYSIS:")
+    print("\n🎭 EMOTION ANALYSIS:")
     print(f"  Total Transitions:   {stats['emotion_transitions']['total_transitions']}")
     print(f"  Unique Transitions:  {stats['emotion_transitions']['unique_transitions']}")
     
     if stats['emotion_transitions']['most_common_transitions']:
-        print(f"  Top 3 Transitions:")
+        print("  Top 3 Transitions:")
         for trans, count in list(stats['emotion_transitions']['most_common_transitions'].items())[:3]:
             print(f"    {trans}: {count} times")
     
-    print(f"\n🤖 AGENT PERFORMANCE:")
+    print("\n🤖 AGENT PERFORMANCE:")
     for agent, perf in stats['agent_performance'].items():
         print(f"  {agent}: {perf['accuracy']:.1%} ({perf['correct_predictions']}/{perf['total_predictions']})")
     
-    print(f"\n📈 DETAILED COUNTS:")
+    print("\n📈 DETAILED COUNTS:")
     print(f"  Negotiations: {stats['counts']['total_negotiations']} total")
     print(f"  Successful:   {stats['counts']['successful_negotiations']}")
     print(f"  Failed:       {stats['counts']['failed_negotiations']}")

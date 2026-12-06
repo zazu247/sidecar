@@ -16,7 +16,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from models.coherence_agents import run_coherence_experiment
-from utils.helpers import load_scenarios
 
 
 def main():
@@ -122,7 +121,7 @@ def main():
         os.makedirs(out_dir)
     
     # Run coherence experiment
-    print(f"\n🎭 Running Coherence Agent...")
+    print("\n🎭 Running Coherence Agent...")
     coherence_results = run_coherence_experiment(
         scenarios=scenarios,
         iterations=args.iterations,
@@ -136,7 +135,7 @@ def main():
     )
     
     # Print results summary
-    print(f"\n" + "="*80)
+    print("\n" + "="*80)
     print("🎭 COHERENCE AGENT RESULTS")
     print("="*80)
     
@@ -147,7 +146,7 @@ def main():
     rounds = summary.get('negotiation_rounds', {})
     avg_rounds = rounds.get('mean', 0)
     
-    print(f"\n📊 Performance Metrics:")
+    print("\n📊 Performance Metrics:")
     print(f"  Success Rate: {success_rate:.1%}")
     print(f"  Collection Rate: {avg_coll_rate:.3f}")
     print(f"  Average Rounds: {avg_rounds:.1f}")
@@ -158,16 +157,16 @@ def main():
         avg_arc_length = coherence_stats.get('avg_arc_length', 0)
         phase_distribution = coherence_stats.get('phase_distribution', {})
         
-        print(f"\n🎭 Coherence Insights:")
+        print("\n🎭 Coherence Insights:")
         print(f"  Average Arc Length: {avg_arc_length:.1f}")
-        print(f"  Phase Distribution:")
+        print("  Phase Distribution:")
         for phase, count in phase_distribution.items():
             print(f"    {phase}: {count} negotiations")
     
     # Statistical analysis
     stats_analysis = coherence_results.get('statistical_analysis')
     if stats_analysis:
-        print(f"\n📈 Statistical Analysis:")
+        print("\n📈 Statistical Analysis:")
         success_stats = stats_analysis.get('success_rate', {})
         print(f"  Success Rate: {success_stats.get('rate', 0):.1%} (95% CI: [{success_stats.get('ci_lower', 0):.1%}, {success_stats.get('ci_upper', 0):.1%}])")
         
@@ -200,14 +199,14 @@ def main():
     print(f"\n💾 Comprehensive results saved to: {results_file}")
     print(f"📁 Individual results in: {out_dir}/")
     
-    print(f"\n📈 KEY FINDINGS FOR RESEARCH:")
+    print("\n📈 KEY FINDINGS FOR RESEARCH:")
     print(f"  1. Coherence agent achieved {success_rate:.1%} success rate on {dataset_name} dataset")
     print(f"  2. Average negotiation rounds: {avg_rounds:.1f}")
     print(f"  3. Collection efficiency: {avg_coll_rate:.3f}")
-    print(f"  4. Emotional coherence provides psychological consistency in negotiations")
+    print("  4. Emotional coherence provides psychological consistency in negotiations")
     print(f"  5. Average emotional arc length: {coherence_stats.get('avg_arc_length', 0):.1f}")
     
-    print(f"\n✅ Coherence agent experiments completed!")
+    print("\n✅ Coherence agent experiments completed!")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,6 @@ from models.gametheory_agents import (
     run_minimax_experiment, 
     run_strategic_dominance_experiment
 )
-from utils.helpers import load_scenarios
 
 
 def main():
@@ -140,7 +139,7 @@ def main():
     all_results = {}
     
     if args.agent_type == "nash" or args.agent_type == "all":
-        print(f"\n⚖️  Running Nash Equilibrium Agent...")
+        print("\n⚖️  Running Nash Equilibrium Agent...")
         nash_results = run_nash_equilibrium_experiment(
             scenarios=scenarios,
             iterations=args.iterations,
@@ -154,7 +153,7 @@ def main():
         all_results['nash'] = nash_results
     
     if args.agent_type == "minimax" or args.agent_type == "all":
-        print(f"\n🎯 Running Minimax Agent...")
+        print("\n🎯 Running Minimax Agent...")
         minimax_results = run_minimax_experiment(
             scenarios=scenarios,
             iterations=args.iterations,
@@ -169,7 +168,7 @@ def main():
         all_results['minimax'] = minimax_results
     
     if args.agent_type == "dominance" or args.agent_type == "all":
-        print(f"\n💪 Running Strategic Dominance Agent...")
+        print("\n💪 Running Strategic Dominance Agent...")
         dominance_results = run_strategic_dominance_experiment(
             scenarios=scenarios,
             iterations=args.iterations,
@@ -184,7 +183,7 @@ def main():
     
     # Print comprehensive comparison
     if len(all_results) > 1:
-        print(f"\n" + "="*80)
+        print("\n" + "="*80)
         print("♟️  GAME THEORY AGENT COMPARISON")
         print("="*80)
         
@@ -208,7 +207,7 @@ def main():
         print(f"\n🏆 Best performing agent: {best_agent} ({best_success_rate:.1%} success rate)")
         
         # Agent-specific insights
-        print(f"\n🔍 AGENT-SPECIFIC INSIGHTS:")
+        print("\n🔍 AGENT-SPECIFIC INSIGHTS:")
         
         for agent_name, results in all_results.items():
             if agent_name == "nash" and 'nash_statistics' in results:
@@ -270,7 +269,7 @@ def main():
     print(f"\n💾 Comprehensive results saved to: {results_file}")
     print(f"📁 Individual results in: {out_dir}/")
     
-    print(f"\n📈 KEY FINDINGS FOR RESEARCH:")
+    print("\n📈 KEY FINDINGS FOR RESEARCH:")
     if len(all_results) == 1:
         agent_name = list(all_results.keys())[0]
         results = all_results[agent_name]
@@ -284,7 +283,7 @@ def main():
         success_rates = [results.get('summary_statistics', {}).get('success_rate', 0) for results in all_results.values()]
         print(f"  2. Success rates range: {min(success_rates):.1%} - {max(success_rates):.1%}")
         print(f"  3. Best agent: {best_agent} outperformed others")
-        print(f"  4. Game theory provides strategic emotion selection framework")
+        print("  4. Game theory provides strategic emotion selection framework")
     
     # Strategic insights
     if "nash" in all_results:
@@ -296,9 +295,9 @@ def main():
         print(f"  6. Minimax evaluated {minimax_stats.get('evaluations_made', 0)} scenarios with depth-{minimax_stats.get('search_depth', 0)} lookahead")
     
     if "dominance" in all_results:
-        print(f"  7. Strategic dominance identified emotion hierarchies in negotiation contexts")
+        print("  7. Strategic dominance identified emotion hierarchies in negotiation contexts")
     
-    print(f"\n✅ Game theory agent experiments completed!")
+    print("\n✅ Game theory agent experiments completed!")
 
 
 if __name__ == "__main__":

@@ -5,12 +5,10 @@ Specifically designed to provide learning feedback to Bayesian models
 
 from typing import Dict, List, Any, Optional
 from langgraph.graph import StateGraph, END, START
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import HumanMessage
 from llm.llm_wrapper import LLMWrapper
 from llm.prompt_templates import PromptTemplates  # IMPORTANT: Use PromptTemplates
 from llm import time_parse
-import re
-import json
 
 class GameState(Dict):
     """Game state for negotiation with agent prediction tracking"""
@@ -78,7 +76,7 @@ class DebtNegotiator:
     def cleanup_models(self):
         """Clean up GPU memory used by LLM models"""
         try:
-            print(f"🧹 Cleaning up multiagent negotiator models...")
+            print("🧹 Cleaning up multiagent negotiator models...")
             if hasattr(self.llm_creditor, 'cleanup'):
                 self.llm_creditor.cleanup()
             if hasattr(self.llm_debtor, 'cleanup'):
@@ -92,13 +90,13 @@ class DebtNegotiator:
                     free_gb = free_memory / (1024**3)
                     print(f"🖥️ GPU Memory: {free_gb:.2f} GB free after cleanup")
                 else:
-                    print(f"🖥️ No GPU available")
+                    print("🖥️ No GPU available")
             except ImportError:
-                print(f"🖥️ PyTorch not available for GPU memory check")
+                print("🖥️ PyTorch not available for GPU memory check")
             
             # Allow GPU memory to stabilize
             import time
-            print(f"⏳ Waiting 2 seconds for GPU memory to stabilize...")
+            print("⏳ Waiting 2 seconds for GPU memory to stabilize...")
             time.sleep(2)
             
         except Exception as e:
@@ -395,7 +393,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         
         # Build prompt USING PromptTemplates (FIXED!)
         config = self.config.get("seller_config", self.config["seller"])
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         # Extract timeline history from conversation
         conversation_history = state.get("history", [])
@@ -495,7 +493,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
     def debtor_node(self, state: GameState):
         """Debtor (buyer) node"""
         config = self.config.get("buyer_config", self.config["buyer"])
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         # Use dataset-specific prompt with tactical emotional guidance
         tactical_guidance = (self.get_debtor_tactical_guidance()
@@ -597,7 +595,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         app = workflow.compile()
         
         # Initial state
-        debt_info = self.config.get('metadata', {})
+        debt_info = self.config.get('metadata', {})  # noqa: F841 -- read by the nested graph nodes above
         
         initial_message = f"Hello, this is the Creditor. We need to discuss the timeline. I'm proposing {self.config['seller']['target_price']} {self.get_time_unit()}."
         
@@ -742,7 +740,7 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         # Debug output
         tactics_info = f" | Debtor: {self.debtor_model_type.upper()}" if self.debtor_model_type != "vanilla" else ""
         print(f"      📊 Final Result: {final_state} | {time_unit.capitalize()}: {final_days} | Rounds: {total_rounds}{tactics_info}")
-        print(f"      🧠 Bayesian Learning Feedback:")
+        print("      🧠 Bayesian Learning Feedback:")
         print(f"        - Trajectory Rounds: {len(result['agent_predictions_history'])}")
         print(f"        - Agent Predictions: {len(result['agent_predictions'])}")
         

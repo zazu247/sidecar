@@ -392,7 +392,7 @@ def test_everyday_domains_replay():
     from dataset.seeder import _DATA_DIR
     tmp = tempfile.mkdtemp()
     try:
-        for name, m in MAPPINGS.items():
+        for m in MAPPINGS.values():
             if not m.get("optional"):
                 shutil.copy(os.path.join(_DATA_DIR, m["file"]), tmp)
         counts0 = seed_all(_loader(), data_dir=tmp, limit_per=2)

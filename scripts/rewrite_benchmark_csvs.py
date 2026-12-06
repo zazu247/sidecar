@@ -1,5 +1,5 @@
 """
-Rewrite the EmoMAS benchmark CSVs with proper quoting (BUGFIX_PLAN item 17).
+Rewrite the EmoMAS benchmark CSVs with proper quoting (docs/bugfix-log-2026-12-05.md item 17).
 
 The upstream files have unquoted commas inside free-text fields, so a strict
 CSV reader (pandas) shifts or drops those rows. This script realigns each row

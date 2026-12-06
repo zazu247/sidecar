@@ -1,10 +1,10 @@
-# EmoMAS Sidecar â€” Phase 1 topology (defensive / non-offensive build)
+# EmoMAS Sidecar — Phase 1 topology (defensive / non-offensive build)
 #
 # Three sealed negotiation-reasoning pods + shared stateless inference +
 # write-only observability. NO exploitation, NO remote attack workers,
 # NO cairn-dispatcher, NO remote_egress network.
 #
-# Isolation model (CLAUDE.md Â§3):
+# Isolation model (CLAUDE.md §3):
 #   - Every network a pod joins is `internal: true` -> no pod has internet egress.
 #   - Each pod reaches ONLY: its own Postgres (pod_*_net), its two adjacent ring
 #     links (one in, one out), its OWN link to coherence_vllm (inference_*), and
@@ -173,7 +173,7 @@ services:
     container_name: node_a
     environment:
       NODE_ID: node_a
-      CHARACTER_ID: grace              # seat: slots.yaml -> scripts/apply_slots.py
+      CHARACTER_ID: fool_of_the_endless  # seat: slots.yaml -> scripts/apply_slots.py
       CHARACTER_DIR: /character
       PG_DSN: postgres://node_a:${POSTGRES_PASSWORD_A}@postgres_a:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
@@ -196,8 +196,8 @@ services:
       REWARD_PORT: "9200"
     secrets: [reward_a, ring_a_to_b, ring_c_to_a]
     volumes:
-      - ./characters/grace:/character:ro
-      - ./mem_banks/node_a/grace:/mem_bank
+      - ./characters/fool_of_the_endless:/character:ro
+      - ./mem_banks/node_a/fool_of_the_endless:/mem_bank
     networks: [pod_a_net, ring_a_to_b, ring_c_to_a, inference_a, cairn_a, reward_a_net]
     depends_on:
       postgres_a: { condition: service_started }
@@ -209,7 +209,7 @@ services:
     container_name: node_b
     environment:
       NODE_ID: node_b
-      CHARACTER_ID: van_hohenheim              # seat: slots.yaml -> scripts/apply_slots.py
+      CHARACTER_ID: van_hohenheim  # seat: slots.yaml -> scripts/apply_slots.py
       CHARACTER_DIR: /character
       PG_DSN: postgres://node_b:${POSTGRES_PASSWORD_B}@postgres_b:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
@@ -245,7 +245,7 @@ services:
     container_name: node_c
     environment:
       NODE_ID: node_c
-      CHARACTER_ID: fool_of_the_endless              # seat: slots.yaml -> scripts/apply_slots.py
+      CHARACTER_ID: grace  # seat: slots.yaml -> scripts/apply_slots.py
       CHARACTER_DIR: /character
       PG_DSN: postgres://node_c:${POSTGRES_PASSWORD_C}@postgres_c:5432/emomas
       VLLM_ENDPOINT: http://coherence_vllm:8000/v1
@@ -268,8 +268,8 @@ services:
       REWARD_PORT: "9200"
     secrets: [reward_c, ring_c_to_a, ring_b_to_c]
     volumes:
-      - ./characters/fool_of_the_endless:/character:ro
-      - ./mem_banks/node_c/fool_of_the_endless:/mem_bank
+      - ./characters/grace:/character:ro
+      - ./mem_banks/node_c/grace:/mem_bank
     networks: [pod_c_net, ring_c_to_a, ring_b_to_c, inference_c, cairn_c, reward_c_net]
     depends_on:
       postgres_c: { condition: service_started }

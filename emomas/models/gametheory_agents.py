@@ -4,16 +4,13 @@ Includes Nash Equilibrium, Minimax, and Strategic Dominance approaches
 """
 
 import numpy as np
-import itertools
 from llm import time_parse
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Tuple
 from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 import os
-from scipy.optimize import minimize
-from scipy.spatial.distance import euclidean
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 
 class NashEquilibriumEmotionModel(BaseEmotionModel):
     """Nash Equilibrium based emotion selection for debt negotiation"""
@@ -45,7 +42,6 @@ class NashEquilibriumEmotionModel(BaseEmotionModel):
     def _initialize_payoff_matrix(self):
         """Initialize empirical payoff matrix based on emotion psychology"""
         emotions = self.emotions
-        n = len(emotions)
         
         # Initialize with domain knowledge
         payoffs = {}
@@ -689,37 +685,6 @@ class StrategicDominanceModel(BaseEmotionModel):
         """Reset model for new scenario"""
         # Keep dominance matrix and strategy performance but reset current tracking
         pass  # Strategic dominance doesn't need per-scenario reset
-
-
-def run_gametheory_experiment(
-    scenarios: List[Dict[str, Any]],
-    iterations: int = 5,
-    model_creditor: str = "gpt-4o-mini",
-    model_debtor: str = "gpt-4o-mini",
-    debtor_emotion: str = "neutral",
-    debtor_model_type: str = "vanilla",
-    max_dialog_len: int = 30,
-    out_dir: str = "results/gametheory"
-) -> Dict[str, Any]:
-    """Run Game Theory experiment - defaults to Nash Equilibrium"""
-    
-    # Create output directory
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir, exist_ok=True)
-    
-    print(f"🎯 Running Game Theory Experiment - Nash Equilibrium")
-    
-    # Use Nash Equilibrium by default
-    return run_nash_equilibrium_experiment(
-        scenarios=scenarios,
-        iterations=iterations,
-        model_creditor=model_creditor,
-        model_debtor=model_debtor,
-        debtor_emotion=debtor_emotion,
-        debtor_model_type=debtor_model_type,
-        max_dialog_len=max_dialog_len,
-        out_dir=out_dir
-    )
 
 
 def run_gametheory_experiment(

@@ -1,0 +1,16 @@
+# Development tools and the light dependency set the self-tests need.
+# The self-tests use mock servers, so torch, transformers and LangChain from
+# emomas/requirements.txt are not required to run them.
+#   pip install -r requirements-dev.txt
+#   ruff check . && pytest
+
+# Lint and test runners
+pytest>=8.0
+ruff>=0.6
+
+# Imported by the code under test
+numpy>=1.24
+scipy>=1.7
+pandas>=1.3
+pyyaml>=6.0
+protobuf>=7.35.1  # ring_pb2.py gencode is 7.35.1; needs Python >= 3.10

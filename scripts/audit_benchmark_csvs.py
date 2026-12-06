@@ -91,7 +91,7 @@ def main():
                     "is_winning, source_origin FROM emomas_master_dataset WHERE dataset_id=?", (name,))
         rows = cur.fetchall()
         complete = na = 0
-        for t, dem, d, pf, win, origin in rows:
+        for t, dem, d, pf, _win, _origin in rows:
             pf = json.loads(pf)
             dem_ok = dem == "N/A" or _num(dem) is not None   # numeric, in the target's unit
             na += dem == "N/A"
