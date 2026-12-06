@@ -632,7 +632,7 @@ def _lp(*pairs):
 
 
 def test_perception(root, theta):
-    from character.perception import EMOTIONS7 as E7, read_counterpart, evaluation_line
+    from character.perception import EMOTIONS7 as E7, read_counterpart
     from character.match import trace_markdown
     from models.bayesian_multiagent import BayesianTransitionModel
     for e in E7:
