@@ -304,7 +304,8 @@ def test_postgres_roundtrip():
     conn = pg.connect(dsn)
     try:
         cur = conn.cursor()
-        cur.execute("DROP TABLE IF EXISTS emomas_harvest_log, emomas_master_dataset")
+        cur.execute("DROP TABLE IF EXISTS emomas_umbrella_tick, emomas_umbrella_episode, "
+                    "emomas_harvest_log, emomas_master_dataset")
         conn.commit()
         apply_schema(conn, backend="postgres")
         ld = UnifiedDatasetLoader(conn, paramstyle="format")
@@ -317,7 +318,8 @@ def test_postgres_roundtrip():
         assert _raises(DuplicateHarvest, harvest_winning_path, ld, win, seed=1, objective_id="pg-1")
         assert ld.count() == n                      # duplicate rolled back, nothing added
         assert len(ld.sample(4, seed=0)) == 4
-        cur.execute("DROP TABLE emomas_harvest_log, emomas_master_dataset"); conn.commit()
+        cur.execute("DROP TABLE emomas_umbrella_tick, emomas_umbrella_episode, "
+                    "emomas_harvest_log, emomas_master_dataset"); conn.commit()
     finally:
         conn.close()
     print("  postgres round trip: schema + seed + harvest (idempotent) + sample  OK")
