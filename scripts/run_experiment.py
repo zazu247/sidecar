@@ -124,6 +124,19 @@ def validate(cfg: Dict[str, Any]) -> None:
         for k in ("host", "port", "model_name"):
             if k not in srv:
                 errs.append(f"servers.{name}.{k} missing")
+    lrn = cfg.get("learning") or {}
+    if not isinstance(lrn, dict):
+        errs.append("learning must be a mapping")
+    else:
+        for k in ("step_reward", "double_q"):
+            if k in lrn and not isinstance(lrn[k], bool):
+                errs.append(f"learning.{k} must be true or false; got {lrn[k]!r}")
+        if lrn.get("gap_tiers", 2) not in (2, 4):
+            errs.append(f"learning.gap_tiers must be 2 or 4; got {lrn.get('gap_tiers')!r}")
+        for k in ("step_weight", "manip_penalty"):
+            v = lrn.get(k, 0)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+                errs.append(f"learning.{k} must be a number >= 0; got {v!r}")
     if errs:
         raise RunError("invalid config:\n  - " + "\n  - ".join(errs))
 
@@ -246,7 +259,22 @@ def match_env(cfg: Dict[str, Any]) -> Dict[str, str]:
                 "PYTHONIOENCODING": "utf-8"})
     if cfg["run"].get("seed") is not None:
         env["PYTHONHASHSEED"] = str(cfg["run"]["seed"])
+    env.update(learning_env(cfg))
     return env
+
+
+# learning.<key> -> env var read by models/q_state.LearningConfig.from_env
+LEARNING_ENV = {"step_reward": "EMOMAS_STEP_REWARD", "step_weight": "EMOMAS_STEP_WEIGHT",
+                "manip_penalty": "EMOMAS_MANIP_PENALTY", "double_q": "EMOMAS_DOUBLE_Q",
+                "gap_tiers": "EMOMAS_GAP_TIERS"}
+
+
+def learning_env(cfg: Dict[str, Any]) -> Dict[str, str]:
+    """Always sets every switch, so a value left in the shell cannot leak in."""
+    lrn = {"step_reward": False, "step_weight": 1.0, "manip_penalty": 0.5,
+           "double_q": False, "gap_tiers": 2, **(cfg.get("learning") or {})}
+    return {var: (("1" if lrn[k] else "0") if isinstance(lrn[k], bool) else str(lrn[k]))
+            for k, var in LEARNING_ENV.items()}
 
 
 def _pump(stream, path: str, echo) -> None:
@@ -313,6 +341,7 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
             "turns": res.get("turns"), "seconds": res.get("seconds"),
             "k": cfg["match"]["k"], "rounds": cfg["match"]["rounds"], "seed": cfg["run"].get("seed"),
             "embedder": res.get("embedder"),
+            "learning": learning_env(cfg),
         })
     os.makedirs(RESULTS, exist_ok=True)
     with open(os.path.join(RESULTS, "results.jsonl"), "a", encoding="utf-8") as fh:

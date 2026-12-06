@@ -97,6 +97,9 @@ class TransitionContext:
     # manipulation.py): True = counterpart likely manipulating. None (every
     # non-character caller) leaves the context key exactly as before.
     opp_manip: Optional[bool] = None
+    # 4-tier gap bucket (q_state.gap_tier), set only when LearningConfig.gap_tiers
+    # is 4; None keeps the paper's small/large RL state.
+    gap_tier: Optional[str] = None
 
     def is_gap_large(self) -> bool:
         if self.gap_large is not None:
@@ -243,11 +246,12 @@ class OnlineRLTransitionModel:
     """
 
     def __init__(self, exploration_rate: float = 0.2, learning_rate: float = q_state.ALPHA,
-                 seed: Optional[int] = None):
+                 seed: Optional[int] = None, learning: Optional[q_state.LearningConfig] = None):
         self.name = "OnlineRL"
         self.exploration_rate = exploration_rate   # kept for callers; softmax does the exploring
         self.learning_rate = learning_rate
-        self.table = q_state.TabularQ(alpha=learning_rate, seed=seed)
+        self.learning = learning or q_state.LearningConfig()
+        self.table = q_state.TabularQ(alpha=learning_rate, seed=seed, double=self.learning.double_q)
         self.experience_buffer = []                # (state_key, action) of the current episode
         self.success_counts = defaultdict(int)
         self.total_counts = defaultdict(int)
@@ -257,8 +261,9 @@ class OnlineRLTransitionModel:
         return self.table.q
 
     def get_state_key(self, context: TransitionContext) -> str:
+        tier = context.gap_tier if self.learning.gap_tiers == 4 else None
         return q_state.state_key(context.current_emotion, context.debtor_emotion,
-                                 context.negotiation_phase, context.is_gap_large())
+                                 context.negotiation_phase, context.is_gap_large(), tier)
 
     def predict(self, context: TransitionContext) -> AgentPrediction:
         state_key = self.get_state_key(context)
@@ -275,18 +280,22 @@ class OnlineRLTransitionModel:
             context_features=context.to_features()
         )
 
-    def learn_episode(self, steps: List[Tuple[str, str]], reward: float, success: bool) -> List[float]:
+    def learn_episode(self, steps: List[Tuple[str, str]], reward: float, success: bool,
+                      step_rewards: Optional[List[float]] = None) -> List[float]:
         """steps: [(state_key, executed_emotion)] in turn order. Q-learning is
-        off-policy, so it learns from the emotion the orchestrator actually played."""
+        off-policy, so it learns from the emotion the orchestrator actually played.
+        step_rewards: optional per-turn rewards (LearningConfig.step_reward)."""
         if not steps:
             return []
-        errors = self.table.learn_episode(steps, reward)
+        errors = self.table.learn_episode(steps, reward, step_rewards)
         for key, _ in steps:
             self.total_counts[key] += 1
             if success:
                 self.success_counts[key] += 1
         print(f"  🎯 OnlineRL: TD over {len(steps)} turns, R={reward:.3f}, "
-              f"{len(self.table.q)}/{q_state.N_STATES} states seen")
+              f"{len(self.table.q)}/{self.learning.n_states} states seen"
+              + (f", step rewards sum {sum(step_rewards):+.3f}" if step_rewards else "")
+              + (" (double Q)" if self.table.double else ""))
         return errors
 
     def get_top_policies(self, top_n: int = 5) -> List[Dict]:
@@ -822,10 +831,14 @@ class BayesianTransitionModel:
     Combines three specialized agents to optimize emotional state changes
     """
     
-    def __init__(self, exploration_rate: float = 0.2, agent_exploration_rate: float = 0.1):
+    def __init__(self, exploration_rate: float = 0.2, agent_exploration_rate: float = 0.1,
+                 learning: Optional[q_state.LearningConfig] = None):
+        # Learning upgrades (q_state.LearningConfig): all OFF unless set here or by
+        # the EMOMAS_* env vars, so the default is the paper's 392-state learner.
+        self.learning = learning if learning is not None else q_state.LearningConfig.from_env()
         # Initialize specialized agents (HMM removed)
         self.game_theory_agent = TransitionGameTheoryAgent(exploration_rate=agent_exploration_rate)
-        self.online_rl_agent = OnlineRLTransitionModel(exploration_rate=0.2)  # 392-state Q-learning
+        self.online_rl_agent = OnlineRLTransitionModel(exploration_rate=0.2, learning=self.learning)
         self.coherence_agent = EmotionalCoherenceAgent()
 
         # Initialize Bayesian orchestrator
@@ -843,6 +856,9 @@ class BayesianTransitionModel:
         self.turns: List[Dict[str, Any]] = []
         self.debtor_seen: List[str] = []
         self.gap_seen: List[float] = []
+        # per turn: the gap when acting, None when unknown (no offer on a side yet);
+        # used only by the optional step reward and 4-tier gap
+        self.gap_known: List[Optional[float]] = []
 
         # Performance tracking
         self.performance = {
@@ -859,6 +875,7 @@ class BayesianTransitionModel:
         self.turns = []
         self.debtor_seen = []
         self.gap_seen = []
+        self.gap_known = []
 
     def _learn_from_trajectory(self, turns: List[Dict[str, Any]], success: bool,
                                negotiation_rounds: int, collection_rate: float) -> None:
@@ -970,6 +987,7 @@ class BayesianTransitionModel:
             'phase': context.negotiation_phase,
             'predictions': agent_predictions_formatted,
             'selected_emotion': selected_emotion,
+            'gap': self.gap_known[-1] if self.gap_known else None,
         })
 
         # RETURN ONLY WHAT'S NEEDED
@@ -1014,6 +1032,20 @@ class BayesianTransitionModel:
             recent_success_rate = np.mean(self.recent_successes[-window:])
 
         gap_large = state.get('gap_large')
+        # A caller may mark the gap unknown (no offer on one side yet); the paper's
+        # path ignores this, the optional step reward / 4-tier gap use it.
+        known = state.get('gap_known', True)
+        prev_known = next((g for g in reversed(self.gap_known) if g is not None), None)
+        self.gap_known.append(gap_size if known else None)
+        tier = None
+        if self.learning.gap_tiers == 4:
+            if not known and prev_known is None:
+                tier = 'stalled'       # no offer on one side yet: not near, not moving
+            else:
+                tier = q_state.gap_tier(gap_size if known else prev_known,
+                                        state.get('target_value'),
+                                        prev_known if known else None,
+                                        None if gap_large is None else bool(gap_large))
         return TransitionContext(
             current_emotion=self.current_emotion,
             debtor_emotion=debtor_emotion,
@@ -1025,6 +1057,7 @@ class BayesianTransitionModel:
             gap_size=gap_size,
             gap_large=None if gap_large is None else bool(gap_large),
             opp_manip=None if state.get('opp_manip') is None else bool(state['opp_manip']),
+            gap_tier=tier,
         )
 
     def _calculate_temperature(self, confidence: float, context: TransitionContext) -> float:
@@ -1141,10 +1174,19 @@ class BayesianTransitionModel:
             collection_rate = float(negotiation_result['reward']) if success else 0.0
 
         # 1. Q-learning: TD over every turn, terminal R = 1 + O_i (or -0.5)
-        steps = [(t['rl_state_key'], t['selected_emotion']) for t in turns
-                 if t.get('rl_state_key') and t.get('selected_emotion')]
+        idx = [i for i, t in enumerate(turns) if t.get('rl_state_key') and t.get('selected_emotion')]
+        used = [turns[i] for i in idx]
+        steps = [(t['rl_state_key'], t['selected_emotion']) for t in used]
         reward = q_state.terminal_reward(success, target, achieved, direction)
-        self.online_rl_agent.learn_episode(steps, reward, success)
+        step_r = None
+        if self.learning.step_reward and steps:
+            # Optional dense reward: potential-based gap closing minus this side's
+            # per-line manipulation (turn_manipulation[i] = i-th own line's posterior).
+            manip = list(negotiation_result.get('turn_manipulation') or [])
+            step_r = q_state.step_rewards([t.get('gap') for t in used], target,
+                                          [manip[i] if i < len(manip) else 0.0 for i in idx],
+                                          self.learning, self.online_rl_agent.table.gamma)
+        self.online_rl_agent.learn_episode(steps, reward, success, step_r)
 
         # 2. Orchestrator reliability
         self._learn_from_trajectory(turns, success, negotiation_rounds, collection_rate)
