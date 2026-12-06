@@ -111,8 +111,6 @@ class Mock:
                             lp = {"content": [{"token": "neutral", "logprob": -0.22, "top_logprobs": [
                                 {"token": "neutral", "logprob": -0.22}, {"token": "fear", "logprob": -1.9},
                                 {"token": "The", "logprob": -4.0}]}]}
-                    elif "take a moment alone" in body["messages"][-1]["content"]:
-                        text = "I feel steady. I want a fair timeline and will sound calm."
                     else:
                         role = "creditor" if mock.turn % 2 == 0 else "debtor"
                         k = min(mock.turn // 2, 3)
@@ -634,7 +632,7 @@ def _lp(*pairs):
 
 
 def test_perception(root, theta):
-    from character.perception import EMOTIONS7 as E7, read_counterpart
+    from character.perception import EMOTIONS7 as E7, read_counterpart, evaluation_line
     from character.match import trace_markdown
     from models.bayesian_multiagent import BayesianTransitionModel
     for e in E7:
@@ -723,92 +721,6 @@ def test_schedule():
        f"speaks first; base preset matches; cast: {', '.join(names[:3])} x2")
 
 
-class RecordChat:
-    """No server: records every call; reflections return a per-side secret."""
-
-    def __init__(self):
-        self.calls, self.n = [], 0
-
-    def complete(self, system, user, temperature=0.7, max_tokens=256, extra=None):
-        role = "creditor" if "You are the creditor" in user or "the creditor in this negotiation" in user \
-            else "debtor"
-        if max_tokens <= 4:
-            kind, out = "read", "neutral"
-        elif "collect yourself" in user:
-            kind, out = "prematch", f"SECRET-PRE-{role}: I want a fair deal.\nOFFER: 1 days"
-        elif "take a moment alone" in user:
-            kind, out = "turn_reflect", f"SECRET-TURN-{self.n}: I feel calm."
-        else:
-            kind, out = "speak", f"Line {self.n}.\nOFFER: {30 + 10 * self.n} days"
-            self.n += 1
-        self.calls.append({"kind": kind, "user": user, "system": system, "max_tokens": max_tokens, "out": out})
-        return out, {}
-
-
-def test_reflection(root, theta):
-    from character.match import trace_markdown
-    from models.bayesian_multiagent import BayesianTransitionModel
-    emb = FallbackEmbedder()
-
-    def sides():
-        out = []
-        for n in ("node_a", "node_b"):
-            ch = Character.for_slot(n, root)
-            out.append(Side(ch, BayesianTransitionModel(), Retriever.load(ch, emb), theta=theta, k=1))
-        return out
-
-    # budgets 0: no reflection call at all
-    chat = RecordChat()
-    res = play_match(_scenario(), *sides(), chat, "noreflect", max_turns=3)
-    assert {c["kind"] for c in chat.calls} <= {"read", "speak"}, {c["kind"] for c in chat.calls}
-    assert res["prematch_reflection"] == {} and all(t["reflection"] is None for t in res["transcript"])
-
-    # budgets set: one pre-match call per side, one turn reflection before each line
-    chat = RecordChat()
-    res = play_match(_scenario(), *sides(), chat, "reflect", max_turns=4,
-                     prematch_reflect_tokens=200, turn_reflect_tokens=100)
-    kinds = [c["kind"] for c in chat.calls]
-    assert kinds[:2] == ["prematch", "prematch"] and kinds.count("turn_reflect") == 4, kinds
-    assert all(c["max_tokens"] == 200 for c in chat.calls if c["kind"] == "prematch")
-    assert all(c["max_tokens"] == 100 for c in chat.calls if c["kind"] == "turn_reflect")
-    speaks = [c for c in chat.calls if c["kind"] == "speak"]
-    t = res["transcript"]
-    for i, (s, e) in enumerate(zip(speaks, t)):
-        mine, theirs = e["role"], ("debtor" if e["role"] == "creditor" else "creditor")
-        assert f"SECRET-PRE-{mine}" in s["user"] and f"SECRET-PRE-{theirs}" not in s["user"], i
-        assert e["reflection"] and e["reflection"] in s["user"], i          # this turn's own note
-        for j, other in enumerate(t):
-            if j != i and other["reflection"]:
-                assert other["reflection"] not in s["user"], (i, j)        # only for that turn
-        assert "OFFER: 1 days" not in s["user"], "move line leaked from a reflection"
-    blob = json.dumps([(e["text"], e["offer"]) for e in t])
-    assert "SECRET" not in blob, "a reflection reached the relayed text / verifier transcript"
-    for c in chat.calls:                       # nobody's reflection reaches another prompt
-        if c["kind"] in ("read",):
-            assert "SECRET" not in c["user"]
-    md = trace_markdown(res)
-    assert "collected itself before the match" in md and md.count("collected itself:") == 4
-    ok("12a reflection budgets 0 make no reflection call; with 200/100 each side reflects alone before "
-       "the match and before each line; the text appears only in that side's own next prompt, never "
-       "in the relayed text or the verifier transcript; trace records it")
-
-    # the cache is cleared after reflection calls too (llama-server path)
-    mock = Mock()
-    try:
-        mock.turn = 0
-        res = play_match(_scenario(), *sides(), StatelessChat(mock.url, "m", kind="llamacpp"), "reflect_cache",
-                         max_turns=2, prematch_reflect_tokens=200, turn_reflect_tokens=100)
-        _assert_cleared_after_every_call(mock)
-        n_ref = sum("take a moment alone" in b["messages"][-1]["content"]
-                    for _, p, b in mock.model_calls() if p == "/v1/chat/completions")
-        assert n_ref == 4, n_ref
-        assert all(pm["cache"].get("cache_n") == 0 for pm in res["prematch_reflection"].values())
-        assert all(e["reflect_cache"].get("cache_n") == 0 for e in res["transcript"])
-    finally:
-        mock.close()
-    ok("12b reflection calls are stateless: cache_prompt false, cache_n 0, every slot erased and verified after each")
-
-
 def test_unique_match_files():
     """A 2-lap schedule (each pair repeats in lap 2) gives 6 distinct files and 6 rows."""
     sys.path.insert(0, os.path.join(_ROOT, "scripts"))
@@ -873,7 +785,6 @@ def main():
         test_perception(root, theta_synth)
         test_schedule()
         test_unique_match_files()
-        test_reflection(root, theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

@@ -21,8 +21,6 @@ match:
   scenarios: 1
   max_turns: 8
   k: 3                     # retrieval depth; 0 = retrieval OFF (no notes retrieved)
-  prematch_reflect_tokens: 0   # private reflection per side before each match; 0 = off
-  turn_reflect_tokens: 0       # private reflection before each line; 0 = off
 
 servers:
   manage: true             # false: only health-check, never start or stop servers
