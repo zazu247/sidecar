@@ -15,7 +15,7 @@ from collections import defaultdict, deque
 from typing import Callable, Deque, Dict, Optional
 
 from .command import Objective, Outcome, RewardAndScrapeCommand
-from .scoring import compute_reward
+from .scoring import classify_near_miss, compute_reward
 
 Dispatch = Callable[[RewardAndScrapeCommand], None]
 
@@ -71,15 +71,24 @@ class ObjectiveVerifier:
         del self._active[outcome.objective_id]
         nxt = self._queues[node_id][0].objective_id if self._queues[node_id] else None
 
+        # A win harvest and a near-miss harvest are mutually exclusive (win needs
+        # reward > 0, near-miss needs reward <= 0); both need a row id to harvest
+        # from. The owning node's own dataset decides whether that id exists.
+        harvest = bool(outcome.agreement_reached and reward > 0.0
+                       and outcome.winning_scenario_id)
+        near_miss = bool(not harvest and outcome.winning_scenario_id
+                         and classify_near_miss(obj, outcome))
         cmd = RewardAndScrapeCommand(
             node_id=node_id,
             objective_id=outcome.objective_id,
             reward=reward,
             utility=utility,
-            # harvest needs a row to harvest from: no winning_scenario_id, no harvest
-            harvest=bool(outcome.agreement_reached and reward > 0.0
-                         and outcome.winning_scenario_id),
+            harvest=harvest,
             winning_scenario_id=outcome.winning_scenario_id,
+            near_miss=near_miss,
+            # the row the node negotiated (reported in winning_scenario_id either
+            # way) is the harvest source for a near-miss too
+            near_miss_scenario_id=outcome.winning_scenario_id if near_miss else "",
             next_objective_id=nxt,
             note="negotiation outcome; unicast to owner only",
         )

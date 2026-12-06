@@ -17,7 +17,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # sidecar/ on path
 
 from verifier import (Objective, Outcome, ObjectiveVerifier, CrossNodeError,
-                      compute_utility, compute_reward)
+                      compute_utility, compute_reward, classify_near_miss,
+                      is_win, NEAR_MISS_BAND)
 
 
 def test_utility_signs():
@@ -44,6 +45,54 @@ def test_manipulation_discount():
     assert r_manip < r_clean                            # manipulation penalised
     assert r_walk == 0.0                                # walk-away -> zero
     print("  manipulation discount lowers reward; walk-away=0  OK")
+
+
+def test_near_miss_classification():
+    """A near-miss is NOT a win but ends within NEAR_MISS_BAND (10%) of a deal.
+    The |O_i| magnitude rule also excludes the walk-away sentinel A_i = 0.
+    Classification feeds dataset harvesting only; it never changes the reward."""
+    assert NEAR_MISS_BAND == 0.10
+    obj = Objective("o", "node_a", "anchoring", "debt", 0, 100.0, "lower_is_better")
+
+    # agreement that fell 5% short: not a win, within band -> near-miss
+    short = Outcome("o", "node_a", True, 105.0, 0.0)              # O_i = -0.05
+    assert not is_win(obj, short) and classify_near_miss(obj, short)
+    # agreement 15% short: outside band -> plain failure, not mined
+    bad = Outcome("o", "node_a", True, 115.0, 0.0)               # O_i = -0.15
+    assert not is_win(obj, bad) and not classify_near_miss(obj, bad)
+    # a clean win is never a near-miss
+    win = Outcome("o", "node_a", True, 80.0, 0.0)               # O_i = +0.2, reward > 0
+    assert is_win(obj, win) and not classify_near_miss(obj, win)
+    # a win's reward is unchanged whether or not we also classified it
+    r, _ = compute_reward(obj, win)
+    assert abs(r - 0.2) < 1e-9
+    # an agreement at target but fully manipulated: reward 0, |O_i| = 0 -> near-miss
+    manip = Outcome("o", "node_a", True, 92.0, 1.0)            # O_i = +0.08, reward 0
+    assert not is_win(obj, manip) and classify_near_miss(obj, manip)
+    # a walk-away with the A_i = 0 sentinel: |O_i| = 1 -> NOT a near-miss
+    walk = Outcome("o", "node_a", False, 0.0, 0.0)
+    assert not is_win(obj, walk) and not classify_near_miss(obj, walk)
+    # a walk-away whose closest offer came within 8%: near-miss
+    close_walk = Outcome("o", "node_a", False, 108.0, 0.0)      # O_i = -0.08
+    assert not is_win(obj, close_walk) and classify_near_miss(obj, close_walk)
+
+    # end to end through the verifier: the command carries the near-miss flag and
+    # the harvest source, and never both harvest and near_miss at once
+    v = ObjectiveVerifier()
+    v.add_objective(Objective("a1", "node_a", "anchoring", "debt", 0, 100.0, "lower_is_better"))
+    v.pull("node_a")
+    cmd = v.complete("node_a", Outcome("a1", "node_a", True, 105.0, 0.0,
+                                       winning_scenario_id="debt:row7"))
+    assert cmd.harvest is False and cmd.near_miss is True
+    assert cmd.near_miss_scenario_id == "debt:row7"
+    assert not (cmd.harvest and cmd.near_miss)
+    # a near-miss with no row id to harvest from is not flagged
+    v.add_objective(Objective("a2", "node_a", "anchoring", "debt", 0, 100.0, "lower_is_better"))
+    v.pull("node_a")
+    cmd2 = v.complete("node_a", Outcome("a2", "node_a", True, 105.0, 0.0))
+    assert cmd2.near_miss is False and cmd2.near_miss_scenario_id == ""
+    print("  near-miss: within-10% rule, sentinel walk-away excluded, win-exclusive; "
+          "command flag + harvest source  OK")
 
 
 def test_queue_isolation_and_unicast():
@@ -150,11 +199,12 @@ def test_reward_channel():
 def main():
     test_utility_signs()
     test_manipulation_discount()
+    test_near_miss_classification()
     test_queue_isolation_and_unicast()
     test_cross_node_rejected()
     test_reward_channel()
-    print("VERIFIER OK: utility signs, manipulation discount, queue isolation, unicast, "
-          "reward channel.")
+    print("VERIFIER OK: utility signs, manipulation discount, near-miss, queue isolation, "
+          "unicast, reward channel.")
     return 0
 
 

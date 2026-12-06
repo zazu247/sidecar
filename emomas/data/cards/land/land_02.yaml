@@ -1,0 +1,76 @@
+id: land_02
+family: land
+title: The quarry road through the orchard
+tier: 2
+world: >
+  The Calder quarry needs a road for its stone wagons, and the shortest route
+  runs through the Linley orchard. The quarry's current road floods every
+  spring and closes for weeks. The Linleys have grown apples here for four
+  generations. Both sides have heard rumours about the other.
+stake: 12000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: fee
+    name: the yearly fee for the road through the orchard
+    unit: "$"
+    options: [4000, 6000, 8000, 10000, 12000]
+  - key: watering
+    name: The quarry waters the road every day to keep the dust down
+    options: ["no", "yes"]
+  - key: three_years
+    name: The agreement runs for three years, then is reviewed
+    options: ["no", "yes"]
+  - key: replanting
+    name: The quarry replants a row of young trees elsewhere on the farm
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: Linley orchard owner
+    reservation: 49   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 63           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [0, 13, 26, 38, 51]
+      watering: [0, 24]
+      three_years: [12, 0]
+      replanting: [0, 13]
+    brief: >
+      Every wagon that passes will coat your trees in dust and cut a row of
+      old trees out of the ground. The orchard is struggling after two late
+      frosts, and the fee could save it. You want the quarry to understand
+      what it is taking.
+    secret: >
+      The rows the road would cross are blighted and you meant to pull them
+      out this winter anyway.
+    walk_away: >
+      Refuse the road and try to sell the orchard's apples to the new cider
+      press instead.
+    clock_cost: >
+      Each turn is another day of picking you are missing.
+  responder:
+    role: quarry manager
+    reservation: 51   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 70           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [59, 44, 30, 15, 0]
+      watering: [7, 0]
+      three_years: [0, 26]
+      replanting: [8, 0]
+    brief: >
+      Your owners are threatening to close the quarry if the spring flooding
+      costs them another season, and forty men work there. You want the road,
+      but your owners cap what you can pay.
+    secret: >
+      The county has offered to raise the flooded road for free in three
+      years, so you only need the orchard road for a while.
+    walk_away: >
+      Keep the flooded road and lose about six weeks of wagons every spring.
+    clock_cost: >
+      Each turn the owners' meeting where they decide on closing comes closer.
+clock:
+  turns: 10
+events:
+  - turn: 5
+    text: >
+      A neighbour tells both sides that the county surveyor has been seen
+      measuring the flooded road.

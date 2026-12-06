@@ -17,6 +17,13 @@ mTLS attack-worker partitioning, an `objective_verifier` that triggers
 exploitation, or HexStrike/ARTEX "winning exploit path" harvesting. If a task
 seems to require them, stop and ask the user — do not improvise them back in.
 
+**Framework naming (Addi, 2026-12-06).** Wherever a design, prompt or doc
+uses ARTEX as the *framework* that sidecar's agents pair with or report to,
+use an **MCP tool orchestrator** instead: an external orchestrator that lives
+outside this repo and reads what sidecar exports. The ARTEX mentions in the
+guardrails above and in the isolation checks stay as they are: they name the
+pentesting executor that remains out of scope.
+
 The `cairn-dispatcher` (which mounts `/var/run/docker.sock` to launch agent
 containers) stays **disabled**. Only `cairn-server` runs.
 
@@ -157,7 +164,9 @@ encoders' hidden vectors element-wise. No raw text or IDs in any field.
 Each pod owns one isolated dataset as an `emomas_master_dataset` table in its
 own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
 - Fixed columns: `global_id`, `dataset_id`, `source_origin`
-  (`skill_seed | artex_win` → rename to `scenario_win` | `win_counterfactual`),
+  (`skill_seed` | `scenario_win` | `win_counterfactual` | `scenario_near_miss` |
+  `near_miss_counterfactual`; the old ARTEX `artex_win` was renamed to
+  `scenario_win` and never reintroduced),
   `evolution_epoch`, `negotiator_role`, `opponent_role`, `target_value (T_i)`,
   `opponent_demand` (~8% "N/A" sentinels), `metric_unit`, `utility_direction`
   (`lower_is_better` | `higher_is_better`), `constant_anchor`,
@@ -178,6 +187,53 @@ own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
   `win_counterfactual` rows; dedupe via CPU embeddings (drop if cosine > 0.88);
   append. Epoch-weighted stratified sampling so synthetic rows never drown out
   empirical wins.
+- **Near-miss mining (failure-mode mining; Addi, 2026-12-06).** A match that
+  ends within 10% of a deal but is NOT a harvestable win is a *near-miss* — a
+  hard negative. `harvest_near_miss_path` mirrors the win harvester: backward
+  lineage, synthesize 1 `scenario_near_miss` + 2–4 `near_miss_counterfactual`
+  rows, same cosine > 0.88 dedup, append at epoch + 1. A near-miss is never a
+  win: `is_winning` stays 0 and the harvested-from row is not flagged. This
+  corrects the dataset's survivorship bias (the "rejected" side of a future
+  win/near-miss preference pair) and **changes no scoring math** — reward is
+  still `R_obj = clip(O_i)·(1−m)` and a walk-away still earns zero. Sampling
+  caps each synthetic stratum at its empirical parent's mass
+  (`near_miss_counterfactual` ≤ `scenario_near_miss`, as
+  `win_counterfactual` ≤ `scenario_win`).
+- **Difficulty-tier curriculum (`emomas/dataset/curriculum.py`).** A policy over
+  the situation card's existing `tier` field (1 = wide zone; 2 = narrower +
+  secret; 3 = narrow + secrets + events — `emomas/character/cards.py`), not a
+  second field. `CurriculumScheduler` advances the tier handed to
+  `slot_queue(slot, cards, queues, tier=…)` (which filters the slot's draw pool;
+  `pick_card` then indexes it) as competence grows (wins full credit,
+  near-misses half) and demotes on a stall, with hysteresis. It is **step-driven,
+  never lap-driven** (there is no lap 2 — Addi, 2026-12-06): it accumulates
+  per-match outcomes. It orders which scenarios are presented and changes no
+  paper math.
+
+- **Umbrella & Guardrails Bayesian protocol traces (Addi, 2026-12-06;
+  `emomas/dataset/umbrella.py`, `umbrella_store.py`).** A generator that runs
+  the five-stage protocol (executive signal → umbrella → N workers) over this
+  pod's own scenarios and stores every tick beside the master dataset, in
+  `emomas_umbrella_episode` and `emomas_umbrella_tick` (FK to `global_id`):
+  1. guardrail mask = truncated prior `P_valid(a) ∝ P(a)·I(a ∈ C_i)`; C_i is the
+     scenario's concession budget B_i, its clock, and a standing **no-coercion**
+     rule (the coercive move is always masked; EmoMAS reduces manipulation, §2);
+  2. shock absorber = Bayesian CUSUM `L_t = max(0, L_{t-1} + ln BF_t)`, ψ
+     forwarded only at `L_t ≥ τ_shift`, then reset;
+  3. Thompson sampling over per-move Beta posteriors, argmax of the aligned
+     utility `U = (1−λ)R_local + λR_global − γc(a)` within C_i and B_i;
+  4. surprisal `S = −ln P(o | a, D)` escalates at `S ≥ τ_esc` or a guardrail
+     violation;
+  5. blameless Beta update; on an escalation with `KL(post ‖ prior) ≥ τ_drift`
+     the umbrella tightens C_i (shrinks B_i, may mask the move; never the safe
+     `hold`), never overrides the worker's choice.
+  It changes no master-dataset row, origin, sampling or scoring math.
+  `scripts/generate_umbrella_traces.py` generates and exports JSONL
+  (`emomas.umbrella_trace/v1`: numbers and move names only, no scenario text or
+  ids beyond `global_id`). The export is a local file meant for the external
+  MCP tool orchestrator (§0) to read. Design:
+  `proposals/umbrella_guardrails/DESIGN.md`.
+  *Check:* `python emomas/dataset/selftest_umbrella.py`.
 
 ---
 
@@ -194,6 +250,12 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
   the other two nodes are never signalled and never paused. "Scrape" = that
   node harvesting the winning path from its **own** dataset (§6), never anything
   external.
+- The command also carries a `near_miss` flag (and `near_miss_scenario_id`):
+  an outcome that is not a win but ended within 10% of a deal
+  (`verifier/scoring.classify_near_miss`). The node then runs its own near-miss
+  harvest (§6) instead of a win harvest. `harvest` and `near_miss` are mutually
+  exclusive (a win needs reward > 0, a near-miss needs reward ≤ 0), and the
+  near-miss classification feeds harvesting only — it never changes the reward.
 - **Transport.** In-process callables remain the default and the test path. In
   the stack, `NetworkDispatcher` (`verifier/net_dispatch.py`) delivers over the
   owning pod's `reward_*_net` (§3.6) to `emomas/reward_channel.py`.
@@ -207,14 +269,28 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
 ---
 
 ## 6c. Character matches — `emomas/character/` (Stage 1, host)
-Design: `proposals/character_dialogue/DESIGN.md`. Two characters negotiate a
-debt scenario turn by turn (`scripts/run_character_match.py`; which slots meet
-in `emomas/character/schedule.py`).
-- **Schedule rule (Addi, 2026-12-05): the one-way CBACBA loop.** C→B, B→A,
-  A→C, two laps (6 matches), no role swaps, no doubling back. The first-named
-  slot opens and plays creditor. grace sits in node_c so the loop starts and
-  ends with her. This is the default of `schedule.py` and the base preset;
-  overrides (`--pairs/--rounds/--swap`) are for one-off runs only.
+Design: `proposals/character_dialogue/DESIGN.md` and (v2)
+`proposals/situation_cards/DESIGN.md`. Two characters negotiate a situation
+card turn by turn (`scripts/run_character_match.py`; which slots meet in
+`emomas/character/schedule.py`). The old debt CSV path stays behind
+`--source debt` for the paper benchmark.
+- **Schedule rule (Addi, 2026-12-05, restated 2026-12-06): the one-way loop,
+  one round, no lap 2 ever.** One round = C→B, B→A, A→C (3 matches); one step
+  = one match. More rounds are the same three in the same order on new cards,
+  never a replay. No role swaps, no doubling back. The first-named slot opens
+  and plays the card's opener side. grace sits in node_c so the loop starts
+  with her. This is the default of `schedule.py` and the base preset;
+  overrides (`--pairs/--rounds/--swap/--card`) are for one-off runs only.
+- **Situation cards** (`emomas/character/cards.py`, `card_match.py`,
+  `emomas/data/cards/<family>/<id>.yaml`): a world, a package of 2 to 5 issues,
+  and per side a private points table (best = 100), reservation (= `T_i`),
+  brief, secret, walk-away and clock cost; a guaranteed deal zone and a tier.
+  `A_i` = own points for the agreed package, so `O_i` and `R` are unchanged and
+  a deal at the reservation scores 0, like walking. Each match draws the
+  opener's next card from its own queue (`queues.yaml`; count in
+  `mem_banks/<slot>/card_draws.json`). Moves: `OFFER: key=option; ...`,
+  `OFFER: none`, `ACCEPT`, `WALK`. Characters may say anything (Addi).
+  *Check:* `python scripts/validate_cards.py`.
 - **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
   networks and keys. The character is swappable: `characters/<id>/character.md`
   (YAML front matter, schema `SCHEMA` in `character/character.py`, + persona
@@ -253,8 +329,8 @@ in `emomas/character/schedule.py`).
   that read enters its orchestrator context (`opp_high`/`opp_low`). Each side's
   orchestrator learns from its own discounted R.
 - Notes under `characters/*/notes/` are drafts for Addi to edit.
-- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models)
-  and `python scripts/characters.py validate`.
+- *Check:* `python emomas/character/selftest.py` (mock llama-server; no models),
+  `python scripts/characters.py validate` and `python scripts/validate_cards.py`.
 - Stage 2 (two-way verifier relay between pods) was dropped by Addi on
   2026-12-05 and will not be built. Character matches stay on the host; the
   reward channel stays push-only (§3.6): pods receive rewards, never reply.
@@ -317,9 +393,13 @@ Do not advance until the current phase passes its check.
   `UnifiedDatasetLoader`, CSV `seed_dataset`/`seed_all`, and the
   `harvest_winning_path` backward-traversal harvester (triggered by the
   verifier's `harvest` flag; the primary `scenario_win` is always kept, extras
-  and counterfactuals are dedup-gated at cosine > 0.88). *Check:* utility signs,
-  seeding from the 4 real CSVs, backward lineage, dedup, and epoch-weighted
-  stratified sampling all pass (`python dataset/selftest.py`). **Done.**
+  and counterfactuals are dedup-gated at cosine > 0.88). Includes
+  `harvest_near_miss_path` (near-miss mining, §6) and the difficulty-tier
+  `CurriculumScheduler` (`curriculum.py`, §6). *Check:* utility signs, seeding
+  from the real CSVs, backward lineage, dedup, epoch-weighted stratified
+  sampling, near-miss harvest + sampling cap, and curriculum tiers all pass
+  (`python dataset/selftest.py`; verifier near-miss classification in
+  `python verifier/selftest.py`). **Done.**
 - **Phase 5 — Verification:** prove zero cross-node DB/network reachability;
   unit-test utility-sign alignment and 392-state Q-table coverage; run a
   1-scenario EmoMAS smoke test

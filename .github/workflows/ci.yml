@@ -35,5 +35,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Self-tests (no models, GPU or database needed)
         run: pytest
+      - name: Situation cards (deal zone, points tables, queues)
+        run: python scripts/validate_cards.py
       - name: Static isolation check of the compose topology
         run: python scripts/check_isolation.py

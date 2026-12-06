@@ -1,0 +1,80 @@
+id: commission_03
+family: commission
+title: The mural nobody asked the painter about
+tier: 3
+world: >
+  The town council of Breck voted to paint a mural of the town's founding on
+  the market hall's long wall. The council wants a scene of noble founders and
+  grateful settlers. The muralist they hired has read the town archive and
+  says the founders drove a fishing family off the land. The fee is still
+  unsettled and the unveiling is set for the harvest fair.
+stake: 10000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: fee
+    name: the fee for the mural
+    unit: "$"
+    options: [4000, 5500, 7000, 8500, 10000]
+  - key: story_panel
+    name: A smaller panel beside the mural telling the fishing family's story
+    options: ["no", "yes"]
+  - key: sketch_approval
+    name: The council approves the final sketch before painting starts
+    options: ["no", "yes"]
+  - key: signature
+    name: The muralist's name is painted into the corner
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: town clerk
+    reservation: 57   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 57           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [57, 43, 28, 14, 0]
+      story_panel: [14, 0]
+      sketch_approval: [0, 29]
+      signature: [0, 0]
+    brief: >
+      The council wants a proud picture on time and cheaply. You personally
+      think the muralist may be right about the archive, but you answer to the
+      council and its budget is fixed.
+    secret: >
+      The council has quietly set aside a further three thousand in case the
+      mural is praised by the county.
+    walk_away: >
+      Paint the wall plain white for the fair and try again next year.
+    clock_cost: >
+      Each turn the harvest fair comes closer and the wall stays bare.
+  responder:
+    role: muralist
+    reservation: 59   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 67           # its best realistic outcome (shown to it, not scored)
+    points:
+      fee: [0, 11, 22, 32, 43]
+      story_panel: [0, 16]
+      sketch_approval: [12, 0]
+      signature: [0, 29]
+    brief: >
+      You will not paint a lie forty feet long in the middle of a town. You
+      would paint the founding truthfully and beautifully. You also need the
+      fee to pay off your studio loan.
+    secret: >
+      A descendant of the displaced fishing family lives in Breck and has
+      asked you to include them, and you have promised to.
+    walk_away: >
+      Leave Breck and accept a church fresco in the next county for six
+      thousand.
+    clock_cost: >
+      Each turn the studio loan payment comes closer.
+clock:
+  turns: 12
+events:
+  - turn: 4
+    text: >
+      A letter to the local paper from a fisher's grandson asks whether the
+      mural will tell the whole story.
+  - turn: 8
+    text: >
+      The county arts officer says the county will fund a plaque if the mural
+      is historically accurate.

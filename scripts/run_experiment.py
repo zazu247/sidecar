@@ -324,6 +324,27 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
             res = json.load(fh)
         rnd = re.search(r"_lap(\d+)_", res.get("match_id", "")) or re.search(r"_r(\d+)_", res.get("match_id", ""))
         scores = res.get("scores", {})
+        if "card" in res:                          # v2 situation-card match
+            rows.append({
+                "run_id": run_id, "preset": preset,
+                "timestamp": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "match_id": res.get("match_id"),
+                "slots": {f"node_{s}": cfg["slots"][s] for s in SLOT_KEYS},
+                "pair": f"{res.get('opener')}-{res.get('responder')}",
+                "round": res.get("round") or (int(rnd.group(1)) if rnd else None),
+                "match_index": res.get("match_index"),
+                "scenario": res.get("card"), "card": res.get("card"), "family": res.get("family"),
+                "tier": res.get("tier"), "agreement": res.get("agreement"), "agreed": res.get("agreed"),
+                "walked_by": res.get("walked_by"),
+                **{f"{side}_{k}": (scores.get(side) or {}).get(k)
+                   for side in ("opener", "responder") for k in ("character", "points", "utility", "reward")},
+                "opener_m": ((scores.get("opener") or {}).get("manipulation") or {}).get("m"),
+                "responder_m": ((scores.get("responder") or {}).get("manipulation") or {}).get("m"),
+                "turns": res.get("turns"), "turn_limit": res.get("turn_limit"), "seconds": res.get("seconds"),
+                "k": cfg["match"]["k"], "rounds": cfg["match"]["rounds"], "seed": cfg["run"].get("seed"),
+                "embedder": res.get("embedder"),
+            })
+            continue
         rows.append({
             "run_id": run_id, "preset": preset,
             "timestamp": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

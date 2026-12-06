@@ -15,7 +15,9 @@ from typing import Optional
 # Allowed negotiation benchmarks (EmoMAS data/*_scenarios.csv).
 DATASETS = ("debt", "healthcare", "disaster", "education",
             # everyday-task negotiations (proposals/everyday_domains/README.md)
-            "freelance_rate", "appointment_booking", "tax_payment_plan")
+            "freelance_rate", "appointment_booking", "tax_payment_plan",
+            # v2 character matches: situation cards scored in points (emomas/character/cards.py)
+            "situation_cards")
 UTILITY_DIRECTIONS = ("lower_is_better", "higher_is_better")
 
 
@@ -71,5 +73,10 @@ class RewardAndScrapeCommand:
     utility: float               # O_i (clipped)
     harvest: bool                # trigger the node's local winning-path harvest
     winning_scenario_id: str = ""
+    # Failure-mode mining (CLAUDE.md §6): a near-miss triggers the node's local
+    # near-miss harvest instead of a win harvest. Mutually exclusive with
+    # `harvest` (a win needs reward > 0; a near-miss needs reward <= 0).
+    near_miss: bool = False
+    near_miss_scenario_id: str = ""
     next_objective_id: Optional[str] = None
     note: str = ""

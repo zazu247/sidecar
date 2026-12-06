@@ -26,7 +26,8 @@ def replay(node_id: str, dataset: str, records: Iterable[Dict], scenario_ids: Di
     v = ObjectiveVerifier(node_ids=(node_id,),
                           dispatch={node_id: lambda cmd: statuses.append(sink(cmd))})
     counts = dict(replayed=0, agreements=0, walk_aways=0, harvest_flagged=0,
-                  not_rewarded=0, missing_scenario=0, harvested=0, already_harvested=0)
+                  near_miss_flagged=0, not_rewarded=0, missing_scenario=0,
+                  harvested=0, near_miss_harvested=0, already_harvested=0)
     cmds: List[RewardAndScrapeCommand] = []
     for i, r in enumerate(records):
         gid = scenario_ids.get(str(r["case_id"]))
@@ -45,11 +46,17 @@ def replay(node_id: str, dataset: str, records: Iterable[Dict], scenario_ids: Di
         cmds.append(cmd)
         counts["replayed"] += 1
         counts["agreements" if r["agreement"] else "walk_aways"] += 1
-        counts["harvest_flagged" if cmd.harvest else "not_rewarded"] += 1
+        if cmd.harvest:
+            counts["harvest_flagged"] += 1
+        elif cmd.near_miss:
+            counts["near_miss_flagged"] += 1
+        else:
+            counts["not_rewarded"] += 1
         st = statuses[-1] if statuses else None
         if isinstance(st, dict):          # the node's handle_reward_command status
             if st.get("harvested"):
-                counts["harvested"] += 1
+                counts["near_miss_harvested" if st.get("kind") == "near_miss"
+                        else "harvested"] += 1
             elif "already harvested" in str(st.get("reason", "")):
                 counts["already_harvested"] += 1
     return counts

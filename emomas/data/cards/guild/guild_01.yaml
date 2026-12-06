@@ -1,0 +1,75 @@
+id: guild_01
+family: guild
+title: The glassworks strike
+tier: 1
+world: >
+  The furnaces at the Corran glassworks have been cold for six days because
+  the glassblowers' guild walked out. Wages have not risen in four years while
+  the price of bread has. The owner has an order of lamp chimneys due to a
+  railway company in three weeks. Both sides know a furnace that stays cold
+  too long cracks.
+stake: 240000   # size of what is at stake, in dollars
+# The package: one option per issue. Each side scores a package by its own
+# private points table below (each table's best package = 100).
+issues:
+  - key: wage_rise
+    name: the yearly wage rise for guild members
+    unit: "%"
+    options: [3, 5, 7.5, 10, 12]
+  - key: phased
+    name: The rise is phased, half now and half in six months
+    options: ["no", "yes"]
+  - key: wage_committee
+    name: A joint committee reviews wages every year from now on
+    options: ["no", "yes"]
+  - key: school
+    name: The owner pays for a guild apprentice school
+    options: ["no", "yes"]
+sides:
+  opener:
+    role: guild speaker
+    reservation: 44   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 65           # its best realistic outcome (shown to it, not scored)
+    points:
+      wage_rise: [0, 12, 23, 34, 46]
+      phased: [13, 0]
+      wage_committee: [0, 19]
+      school: [0, 22]
+    brief: >
+      Your members have watched their pay shrink in real terms for four years.
+      Three families have already taken children out of school to work. You
+      need a number you can carry back into the hall without being shouted
+      down, and you need the works to survive to pay it.
+    secret: >
+      The strike fund will run dry in nine days, and a few members have
+      quietly asked about work at the bottle factory across the river.
+    walk_away: >
+      Stay out and hope the railway order forces the owner's hand, while the
+      strike fund drains.
+    clock_cost: >
+      Each turn is another day without wages for one hundred and twenty
+      families.
+  responder:
+    role: glassworks owner
+    reservation: 43   # T_i: fewest points it can accept; a deal here scores 0, like walking
+    aim: 64           # its best realistic outcome (shown to it, not scored)
+    points:
+      wage_rise: [46, 34, 23, 12, 0]
+      phased: [0, 30]
+      wage_committee: [11, 0]
+      school: [13, 0]
+    brief: >
+      Your father built the works and you have kept it alive through two bad
+      years. The railway order would put you back in profit. You do not want
+      to lose your best blowers, but every point of rise is money you have to
+      find.
+    secret: >
+      The railway company has told you it would accept the order a week late
+      if the strike ends now.
+    walk_away: >
+      Lose the railway order, let the furnaces crack, and sell the site to the
+      bottle factory.
+    clock_cost: >
+      Each turn the furnaces sit cold and the risk of a cracked crown grows.
+clock:
+  turns: 10

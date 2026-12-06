@@ -72,6 +72,7 @@ pip install -r emomas/requirements.txt -r emomas/requirements.pod.txt   # full r
 ruff check .                         # lint
 pytest                               # every component self-test (no models or GPU needed)
 python scripts/characters.py validate
+python scripts/validate_cards.py     # situation cards: deal zones, points tables, queues
 python scripts/check_isolation.py    # static isolation check (needs Docker Compose)
 ```
 
@@ -83,7 +84,7 @@ their paths in `experiments/presets/base.yaml`.
 
 ```bash
 python scripts/run_experiment.py --preset base --dry-run   # show the resolved config
-python scripts/run_experiment.py --preset cbacba           # the default C→B→A loop, two laps
+python scripts/run_experiment.py --preset cbacba           # the default C→B→A loop: one round, three fresh situation cards
 ```
 
 See [`experiments/README.md`](experiments/README.md) for presets, knobs and
