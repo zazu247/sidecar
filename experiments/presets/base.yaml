@@ -4,7 +4,8 @@
 
 run:
   name: base
-  reset_at_start: true     # archive each character's emotion model + wins, rebuild RAG
+  reset_at_start: false    # keep every character's learned state across rounds and runs (Addi, 2026-12-06);
+                           # true archives emotion model + wins to mem_banks/_archive/ and rebuilds RAG (one-off fresh starts only)
   seed: 0                  # best effort: Python side only; model-server sampling is not pinned
 
 slots:                     # which character sits in which slot for this run

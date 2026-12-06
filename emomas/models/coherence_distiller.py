@@ -301,6 +301,13 @@ class CPUCoherenceStudent:
             "W1": self.W1.tolist(), "b1": self.b1.tolist(),
             "W2": self.W2.tolist(), "b2": self.b2.tolist(),
             "is_warm": self.is_warm,
+            # The teacher buffer and Adam moments too, so distillation resumes
+            # across matches: a match has only a few turns, and fit() needs
+            # min_samples pairs in the buffer before the student can warm up.
+            "teacher_x": [np.round(x, 5).tolist() for x in self.teacher_x],
+            "teacher_y": [np.round(y, 6).tolist() for y in self.teacher_y],
+            "adam": {k: {"m": m.tolist(), "v": v.tolist(), "t": int(t)}
+                     for k, (m, v, t) in self._adam.items()},
         }
 
     def load_state_dict(self, state: Dict[str, object]) -> None:
@@ -311,6 +318,14 @@ class CPUCoherenceStudent:
         self.is_warm = bool(state.get("is_warm", False))
         self._adam = {k: [np.zeros_like(v), np.zeros_like(v), 0]
                       for k, v in self._params().items()}
+        for k, mv in (state.get("adam") or {}).items():
+            if k in self._adam and isinstance(mv, dict):
+                self._adam[k] = [np.asarray(mv["m"], dtype=np.float32),
+                                 np.asarray(mv["v"], dtype=np.float32), int(mv.get("t", 0))]
+        xs, ys = state.get("teacher_x") or [], state.get("teacher_y") or []
+        n = min(len(xs), len(ys), self.max_buf)
+        self.teacher_x = [np.asarray(x, dtype=np.float32) for x in xs[len(xs) - n:]]
+        self.teacher_y = [np.asarray(y, dtype=np.float32) for y in ys[len(ys) - n:]]
 
 
 # --------------------------------------------------------------------------- #

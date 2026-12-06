@@ -1,8 +1,9 @@
 # Inherits base.yaml: the three learning upgrades switched on (they change the
 # paper's maths, so base.yaml keeps them off). Compare against base with
 #   python scripts/run_experiment.py --sweep base,learning_upgrades
-# Use a run with reset_at_start: true (the base default): a 2-tier Q-table is
-# not carried into a 4-tier run, it starts fresh.
+# State carries over (reset_at_start: false, the base default). The 2-tier and
+# 4-tier Q-tables are kept side by side in emotion_model.json: switching
+# gap_tiers parks the other one and resumes it when you switch back.
 run:
   name: learning_upgrades
 learning:

@@ -310,8 +310,25 @@ class Character:
         }
         if rl.table.double:
             state["q_b"] = {k: v.tolist() for k, v in rl.table.q_b.items()}
-        with open(self.path("emotion_model.json"), "w", encoding="utf-8") as fh:
+        # Q-tables of the other gap bucketing (2 vs 4 tiers), parked by load so a
+        # switch of EMOMAS_GAP_TIERS never throws learning away.
+        parked = dict(getattr(model, "_parked_q", None) or {})
+        parked.pop(str(rl.learning.gap_tiers), None)
+        if parked:
+            state["parked_q"] = parked
+        # Calibrated scorer + CPU coherence student (EMOMAS_CALIBRATED_SCORING).
+        # When the switch is off this run, the saved state is carried unchanged.
+        scorer = getattr(model, "scorer", None)
+        calib = scorer.state_dict() if scorer is not None else getattr(model, "_carried_calibration", None)
+        if calib:
+            state["calibration"] = calib
+        # Write to a temp file and swap it in, so a crash mid-write never leaves a
+        # truncated emotion_model.json behind (runs are meant to go on for a long time).
+        p = self.path("emotion_model.json")
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(state, fh)
+        os.replace(tmp, p)
 
     def load_emotion_model(self, model) -> bool:
         p = os.path.join(self.mem_bank, "emotion_model.json")
@@ -328,19 +345,32 @@ class Character:
             orch.context_success_counts[k] = np.asarray(v, dtype=float)
         for k, v in state["failure"].items():
             orch.context_failure_counts[k] = np.asarray(v, dtype=float)
-        # A Q-table saved with the other gap bucketing (2 vs 4 tiers) has keys the
-        # current state space never visits: start Q fresh instead of mixing them.
+        # Q-tables are kept per gap bucketing (2 vs 4 tiers): their keys never mix.
+        # The one in use is "q"/"q_b"/"visits"; any other sits in "parked_q" and
+        # resumes when that bucketing is switched back on.
         saved_tiers = int((state.get("learning") or {}).get("gap_tiers", 2))
         tiers = rl.learning.gap_tiers
-        if saved_tiers == tiers:
-            for k, v in state["q"].items():
+        parked = dict(state.get("parked_q") or {})
+        if saved_tiers != tiers:
+            parked[str(saved_tiers)] = {"q": state["q"], "q_b": state.get("q_b") or {},
+                                        "visits": state["visits"]}
+        tables = ({"q": state["q"], "q_b": state.get("q_b") or {}, "visits": state["visits"]}
+                  if saved_tiers == tiers else parked.pop(str(tiers), None))
+        if tables is not None:
+            for k, v in tables["q"].items():
                 rl.table.q[k] = np.asarray(v, dtype=float)
             # Q_B: as saved, or (double Q newly switched on) copied from Q_A on first use
-            for k, v in (state.get("q_b") or {}).items():
+            for k, v in (tables.get("q_b") or {}).items():
                 rl.table.q_b[k] = np.asarray(v, dtype=float)
-            rl.table.visits.update({k: int(v) for k, v in state["visits"].items()})
+            rl.table.visits.update({k: int(v) for k, v in tables["visits"].items()})
         else:
-            print(f"  note: {p} holds a {saved_tiers}-tier gap Q-table; this run uses "
-                  f"{tiers} tiers, so Q starts fresh (orchestrator state kept)")
+            print(f"  note: {p} has no {tiers}-tier gap Q-table yet, so it starts fresh; "
+                  f"the {saved_tiers}-tier one is kept for when you switch back")
+        model._parked_q = parked
+        calib = state.get("calibration")
+        scorer = getattr(model, "scorer", None)
+        if calib and scorer is not None:
+            scorer.load_state_dict(calib)
+        model._carried_calibration = calib
         model.recent_successes = list(state.get("recent_successes", []))
         return True

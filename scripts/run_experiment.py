@@ -10,7 +10,8 @@ scripts/run_character_match.py (which holds all match logic).
 Config = experiments/presets/base.yaml, deep-merged with each --preset in order,
 then with the sweep entry (if any), then with every --set key.path=value.
 
-Per run: archive learned state if run.reset_at_start, start (or just check) the two
+Per run: keep every character's learned state (archive it only if run.reset_at_start,
+a one-off opt-in; the default is false so memory carries across rounds and runs), start (or just check) the two
 llama-servers, run the whole match matrix in ONE run_character_match.py call (so
 learning carries across matches), then copy its result JSONs into
 experiments/results/<run_id>/ and append one row per match to
