@@ -18,11 +18,24 @@ from .envelope import CanonicalRow, COLUMNS
 # Per-row base weight of each stratum. scenario_win rows are the empirical
 # wins; win_counterfactual rows are synthetic variations of them, so they get
 # less weight than the wins they derive from (CLAUDE.md §6: synthetic rows must
-# never drown out empirical wins).
+# never drown out empirical wins). scenario_near_miss rows are empirical hard
+# negatives (failure-mode mining): weighted above the counterfactuals so they
+# are seen, but below the empirical wins so survivorship-corrected replay still
+# leads with wins; near_miss_counterfactual mirrors win_counterfactual.
 DEFAULT_STRATUM_WEIGHTS: Dict[str, float] = {
     "skill_seed": 1.0,
     "scenario_win": 3.0,
     "win_counterfactual": 1.0,
+    "scenario_near_miss": 2.0,
+    "near_miss_counterfactual": 1.0,
+}
+
+# Each synthetic stratum is capped at the mass of the empirical stratum it was
+# derived from, so synthesized variations can never be drawn more often than the
+# empirical rows they came from (CLAUDE.md §6).
+_SYNTH_CAP = {
+    "win_counterfactual": "scenario_win",
+    "near_miss_counterfactual": "scenario_near_miss",
 }
 
 
@@ -84,23 +97,30 @@ class UnifiedDatasetLoader:
         self._end_read()
         return found
 
-    def commit_harvest(self, rows: Sequence[CanonicalRow], winning_global_id: str,
-                       objective_id: Optional[str] = None) -> int:
+    def commit_harvest(self, rows: Sequence[CanonicalRow], harvested_global_id: str,
+                       objective_id: Optional[str] = None, mark_winning: bool = True) -> int:
         """One transaction: log the objective (if given), insert the harvested rows,
-        flag the winner. A second harvest of the same objective hits the log's
-        primary key, rolls back and raises DuplicateHarvest."""
+        and (for a win harvest) flag the harvested row as winning. A second harvest
+        of the same objective hits the log's primary key, rolls back and raises
+        DuplicateHarvest.
+
+        `mark_winning` is False for a near-miss harvest: a near-miss row is a hard
+        negative, never a win, so it is logged and traversed but its is_winning
+        stays 0. The harvest log's winning_global_id column records whichever row
+        was harvested from (win or near-miss)."""
         cur = self.conn.cursor()
         try:
             if objective_id:
                 cur.execute(f"INSERT INTO emomas_harvest_log (objective_id, winning_global_id, "
                             f"inserted_count, harvested_unix_ms) VALUES "
                             f"({self._ph}, {self._ph}, {self._ph}, {self._ph})",
-                            (objective_id, winning_global_id, len(rows), int(time.time() * 1000)))
+                            (objective_id, harvested_global_id, len(rows), int(time.time() * 1000)))
             sql = self._insert_sql()
             for r in rows:
                 cur.execute(sql, r.to_db_tuple())
-            cur.execute(f"UPDATE emomas_master_dataset SET is_winning = 1 "
-                        f"WHERE global_id = {self._ph}", (winning_global_id,))
+            if mark_winning:
+                cur.execute(f"UPDATE emomas_master_dataset SET is_winning = 1 "
+                            f"WHERE global_id = {self._ph}", (harvested_global_id,))
             self.conn.commit()
         except Exception as exc:
             self.conn.rollback()
@@ -239,11 +259,11 @@ class UnifiedDatasetLoader:
 
         def mass() -> Dict[str, float]:
             ms = {s: w.get(s, 1.0) * len(lst) for s, lst in strata.items() if lst}
-            if "win_counterfactual" in ms:
-                ms["win_counterfactual"] = min(ms["win_counterfactual"],
-                                               ms.get("scenario_win", 0.0))
-                if ms["win_counterfactual"] <= 0:
-                    del ms["win_counterfactual"]
+            for synth, empirical in _SYNTH_CAP.items():
+                if synth in ms:
+                    ms[synth] = min(ms[synth], ms.get(empirical, 0.0))
+                    if ms[synth] <= 0:
+                        del ms[synth]
             return ms
 
         def pick(items, weights):

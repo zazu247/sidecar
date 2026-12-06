@@ -150,7 +150,9 @@ encoders' hidden vectors element-wise. No raw text or IDs in any field.
 Each pod owns one isolated dataset as an `emomas_master_dataset` table in its
 own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
 - Fixed columns: `global_id`, `dataset_id`, `source_origin`
-  (`skill_seed | artex_win` → rename to `scenario_win` | `win_counterfactual`),
+  (`skill_seed` | `scenario_win` | `win_counterfactual` | `scenario_near_miss` |
+  `near_miss_counterfactual`; the old ARTEX `artex_win` was renamed to
+  `scenario_win` and never reintroduced),
   `evolution_epoch`, `negotiator_role`, `opponent_role`, `target_value (T_i)`,
   `opponent_demand` (~8% "N/A" sentinels), `metric_unit`, `utility_direction`
   (`lower_is_better` | `higher_is_better`), `constant_anchor`,
@@ -171,6 +173,27 @@ own `postgres_a/b/c` (JSONB), following the Unified Canonical Envelope:
   `win_counterfactual` rows; dedupe via CPU embeddings (drop if cosine > 0.88);
   append. Epoch-weighted stratified sampling so synthetic rows never drown out
   empirical wins.
+- **Near-miss mining (failure-mode mining; Addi, 2026-12-06).** A match that
+  ends within 10% of a deal but is NOT a harvestable win is a *near-miss* — a
+  hard negative. `harvest_near_miss_path` mirrors the win harvester: backward
+  lineage, synthesize 1 `scenario_near_miss` + 2–4 `near_miss_counterfactual`
+  rows, same cosine > 0.88 dedup, append at epoch + 1. A near-miss is never a
+  win: `is_winning` stays 0 and the harvested-from row is not flagged. This
+  corrects the dataset's survivorship bias (the "rejected" side of a future
+  win/near-miss preference pair) and **changes no scoring math** — reward is
+  still `R_obj = clip(O_i)·(1−m)` and a walk-away still earns zero. Sampling
+  caps each synthetic stratum at its empirical parent's mass
+  (`near_miss_counterfactual` ≤ `scenario_near_miss`, as
+  `win_counterfactual` ≤ `scenario_win`).
+- **Difficulty-tier curriculum (`emomas/dataset/curriculum.py`).** A policy over
+  the situation card's existing `tier` field (1 = wide zone; 2 = narrower +
+  secret; 3 = narrow + secrets + events — `emomas/character/cards.py`), not a
+  second field. `CurriculumScheduler` advances the tier handed to
+  `pick_card(queue, step, tier=…)` as competence grows (wins full credit,
+  near-misses half) and demotes on a stall, with hysteresis. It is **step-driven,
+  never lap-driven** (there is no lap 2 — Addi, 2026-12-06): it accumulates
+  per-match outcomes. It orders which scenarios are presented and changes no
+  paper math.
 
 ---
 
@@ -187,6 +210,12 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
   the other two nodes are never signalled and never paused. "Scrape" = that
   node harvesting the winning path from its **own** dataset (§6), never anything
   external.
+- The command also carries a `near_miss` flag (and `near_miss_scenario_id`):
+  an outcome that is not a win but ended within 10% of a deal
+  (`verifier/scoring.classify_near_miss`). The node then runs its own near-miss
+  harvest (§6) instead of a win harvest. `harvest` and `near_miss` are mutually
+  exclusive (a win needs reward > 0, a near-miss needs reward ≤ 0), and the
+  near-miss classification feeds harvesting only — it never changes the reward.
 - **Transport.** In-process callables remain the default and the test path. In
   the stack, `NetworkDispatcher` (`verifier/net_dispatch.py`) delivers over the
   owning pod's `reward_*_net` (§3.6) to `emomas/reward_channel.py`.
@@ -310,9 +339,13 @@ Do not advance until the current phase passes its check.
   `UnifiedDatasetLoader`, CSV `seed_dataset`/`seed_all`, and the
   `harvest_winning_path` backward-traversal harvester (triggered by the
   verifier's `harvest` flag; the primary `scenario_win` is always kept, extras
-  and counterfactuals are dedup-gated at cosine > 0.88). *Check:* utility signs,
-  seeding from the 4 real CSVs, backward lineage, dedup, and epoch-weighted
-  stratified sampling all pass (`python dataset/selftest.py`). **Done.**
+  and counterfactuals are dedup-gated at cosine > 0.88). Includes
+  `harvest_near_miss_path` (near-miss mining, §6) and the difficulty-tier
+  `CurriculumScheduler` (`curriculum.py`, §6). *Check:* utility signs, seeding
+  from the real CSVs, backward lineage, dedup, epoch-weighted stratified
+  sampling, near-miss harvest + sampling cap, and curriculum tiers all pass
+  (`python dataset/selftest.py`; verifier near-miss classification in
+  `python verifier/selftest.py`). **Done.**
 - **Phase 5 — Verification:** prove zero cross-node DB/network reachability;
   unit-test utility-sign alignment and 392-state Q-table coverage; run a
   1-scenario EmoMAS smoke test
