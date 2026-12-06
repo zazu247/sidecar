@@ -732,7 +732,72 @@ def preprocess_medical_surgery_scenarios(csv_path: str, output_path: str = None,
 
 
 
-def preprocess_all_scenarios(csv_path: str, scenario_type: str = "auto", 
+# Everyday domains (scripts/generate_everyday_rows.py, dataset/seeder.py MAPPINGS).
+# seller = the principal the EmoMAS side negotiates for (freelancer / requester /
+# taxpayer); buyer = the other side (client / scheduler / tax agency).
+# cols: (metadata key, CSV column). Agreed_Value / Outcome are the recorded
+# outcome and are NOT given to the negotiators.
+EVERYDAY_SPECS = {
+    "freelance_rate": dict(
+        target="Freelancer_Target_Rate_USD_per_hour", demand="Client_Opening_Offer_USD_per_hour",
+        direction="higher_is_better", product="freelance_rate",
+        cols=[("service", "Service"), ("client_type", "Client_Type"),
+              ("project_hours", "Project_Hours"), ("client_budget_note", "Client_Budget_Note")]),
+    "appointment_booking": dict(
+        target="Requester_Target_Days_Until_Appointment", demand="Scheduler_First_Offer_Days",
+        direction="lower_is_better", product="appointment_booking",
+        cols=[("service", "Service"), ("provider_type", "Provider_Type"),
+              ("reason_for_visit", "Reason_For_Visit"), ("flexibility", "Flexibility")]),
+    "tax_payment_plan": dict(
+        target="Taxpayer_Target_Monthly_Payment_USD", demand="Agency_Proposed_Monthly_Payment_USD",
+        direction="lower_is_better", product="tax_payment_plan",
+        cols=[("filer_type", "Filer_Type"), ("balance_owed", "Balance_Owed_USD"),
+              ("reason_balance_owed", "Reason_Balance_Owed"), ("filing_status_note", "Filing_Status_Note")]),
+}
+_EVERYDAY_PSYCH = [("emotional_trigger", "Emotional_Trigger"), ("objective_risk", "Objective_Risk"),
+                   ("compromise_lever", "Compromise_Lever"), ("decision_dilemma", "Decision_Dilemma")]
+
+
+def preprocess_everyday_scenarios(csv_path: str, scenario_type: str, output_path: str = None,
+                                  n_scenarios: int = None, seed: int = None,
+                                  offset: int = 0) -> List[Dict[str, Any]]:
+    """One preprocessor for the three everyday domains. A row with a missing
+    or non-positive target or demand raises instead of defaulting."""
+    spec = EVERYDAY_SPECS[scenario_type]
+    df = safe_read_csv(csv_path)
+    if offset > 0 and len(df) > offset:
+        df = df.iloc[offset:].reset_index(drop=True)
+    scenarios = []
+    for idx, row in df.iterrows():
+        if n_scenarios and idx >= n_scenarios:
+            break
+        target, demand = float(row[spec["target"]]), float(row[spec["demand"]])
+        if not (target > 0 and demand > 0) or target == demand:
+            raise ValueError(f"{csv_path} row {idx + 1}: bad target/demand {target}/{demand}")
+        lo, hi = min(target, demand), max(target, demand)
+        meta = {k: (row[c].item() if hasattr(row[c], "item") else row[c]) for k, c in spec["cols"]}
+        meta.update({k: str(row.get(c, "")) for k, c in _EVERYDAY_PSYCH})
+        meta.update(scenario_type=scenario_type, utility_direction=spec["direction"],
+                    opponent_opening=demand, data_origin=str(row.get("Data_Origin", "")),
+                    recovery_stage=scenario_type)
+        case_id = safe_int_conversion(row.get("Case_ID", idx + 1), idx + 1)
+        scenarios.append({
+            "id": f"{scenario_type}_{case_id:03d}",
+            "product": {"type": spec["product"], "amount": target},
+            # the side being optimized: never settles past the other side's opening
+            "seller": {"target_price": target, "min_price": lo, "max_price": hi},
+            "buyer": {"target_price": demand, "min_price": lo, "max_price": hi},
+            "metadata": meta,
+        })
+    if output_path:
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, 'w') as f:
+            json.dump(scenarios, f, indent=2)
+        print(f"Saved {len(scenarios)} {scenario_type} scenarios to {output_path}")
+    return scenarios
+
+
+def preprocess_all_scenarios(csv_path: str, scenario_type: str = "auto",
                            output_path: str = None, n_scenarios: int = None,
                            seed: int = None, offset: int = 0) -> List[Dict[str, Any]]:
     """
@@ -773,8 +838,12 @@ def preprocess_all_scenarios(csv_path: str, scenario_type: str = "auto",
     print(f"CSV columns detected: {columns}")
     
     if scenario_type == "auto":
-        # Auto-detect based on column names
-        if any(col in ' '.join(columns) for col in ['creditor', 'debtor', 'overdue', 'balance']):
+        # Auto-detect based on column names (everyday domains first: the tax
+        # file has a "balance" column that would otherwise read as debt)
+        everyday = [n for n, s in EVERYDAY_SPECS.items() if s["target"].lower() in columns]
+        if everyday:
+            scenario_type = everyday[0]
+        elif any(col in ' '.join(columns) for col in ['creditor', 'debtor', 'overdue', 'balance']):
             scenario_type = "debt"
         elif any(col in ' '.join(columns) for col in ['disaster', 'survivor', 'rescue', 'eta']):
             scenario_type = "disaster"
@@ -797,6 +866,8 @@ def preprocess_all_scenarios(csv_path: str, scenario_type: str = "auto",
         return preprocess_student_sleep_scenarios(csv_path, output_path, n_scenarios, seed, offset)
     elif scenario_type == "medical":
         return preprocess_medical_surgery_scenarios(csv_path, output_path, n_scenarios, seed, offset)
+    elif scenario_type in EVERYDAY_SPECS:
+        return preprocess_everyday_scenarios(csv_path, scenario_type, output_path, n_scenarios, seed, offset)
     else:
         raise ValueError(f"Unknown scenario type: {scenario_type}")
 

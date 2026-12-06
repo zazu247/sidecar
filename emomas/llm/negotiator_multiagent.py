@@ -498,7 +498,8 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
         debt_info = self.config.get('metadata', {})
         
         # Use dataset-specific prompt with tactical emotional guidance
-        tactical_guidance = self.get_debtor_tactical_guidance()
+        tactical_guidance = (self.get_debtor_tactical_guidance()
+                             or PromptTemplates.everyday_tactics(self.scenario_type, self.debtor_model_type))
         
         # Build enhanced emotion prompt based on debtor model type
         emotion_prompt = ""
@@ -730,10 +731,11 @@ EMOTIONAL TONE: Alternative options, system pressure, frustrated patient with ch
             "debt_amount": learning_data['debt_amount'],
             "gap_size": learning_data['gap_size'],
             "transition": learning_data['transition'],
-            # for unit-aware learning (all four datasets: lower is better, decision 14)
+            # for unit-aware learning (paper datasets: lower is better, decision 14;
+            # freelance_rate: higher is better)
             "scenario_type": self.scenario_type,
             "metric_unit": time_parse.unit(self.scenario_type),
-            "utility_direction": "lower_is_better",
+            "utility_direction": time_parse.direction(self.scenario_type),
             "context_history": [dict(c) for c in self.context_history],
         }
         

@@ -1272,7 +1272,8 @@ class GPTEnhancedBayesianTransitionModel:
                 from llm import time_parse
                 collection_rate = time_parse.outcome_ratio(
                     negotiation_result.get('creditor_target_days'),
-                    negotiation_result.get('collection_days'))
+                    negotiation_result.get('collection_days'),
+                    negotiation_result.get('utility_direction', 'lower_is_better'))
                 
                 base_reward = 1.0 / (1 + np.log(len(emotion_history)))
 

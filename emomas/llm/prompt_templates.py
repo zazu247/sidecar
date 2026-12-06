@@ -4,6 +4,58 @@ Dataset-specific prompt templates for different negotiation scenarios
 
 from typing import Dict, Any
 
+# Everyday domains. context: (label, metadata key) lines shown to both sides.
+EVERYDAY_PROMPTS = {
+    "freelance_rate": dict(
+        seller_role="a freelancer negotiating your hourly rate with a prospective client",
+        buyer_role="a client negotiating the hourly rate of a freelancer you want to hire",
+        seller_label="Freelancer", buyer_label="Client", unit="USD per hour",
+        say='"$X per hour"',
+        seller_goal="get the HIGHEST hourly rate you can while still landing the job",
+        buyer_goal="pay as LITTLE per hour as is reasonable while still hiring this freelancer",
+        context=[("Service", "service"), ("Client", "client_type"),
+                 ("Estimated hours", "project_hours"), ("Client budget note", "client_budget_note")],
+        extract=("hourly rate in US dollars", """
+Examples:
+- "I charge $45 per hour" → 45
+- "How about 38 dollars an hour?" → 38
+- "$60/hr is my rate" → 60"""),
+        emotion_context="freelance rate negotiation message", trigger_side="buyer"),
+    "appointment_booking": dict(
+        seller_role="a person booking an appointment, negotiating with the scheduler for an earlier slot",
+        buyer_role="a front-desk scheduler offering appointment slots",
+        seller_label="Requester", buyer_label="Scheduler", unit="days from today",
+        say='"in X days"',
+        seller_goal="get the EARLIEST appointment you can (fewest days from today)",
+        buyer_goal="fit the person into the schedule without disrupting other bookings; earlier slots are scarce",
+        context=[("Service", "service"), ("Provider", "provider_type"),
+                 ("Reason for the visit", "reason_for_visit"), ("Requester flexibility", "flexibility")],
+        extract=("days until the appointment", """
+Examples:
+- "I can see you in 12 days" → 12
+- "How about next week?" → 7
+- "Two weeks from today" → 14
+- "Tomorrow" → 1"""),
+        emotion_context="appointment scheduling message", trigger_side="seller"),
+    "tax_payment_plan": dict(
+        seller_role="a taxpayer negotiating a monthly installment plan for a tax balance with the tax agency",
+        buyer_role="a tax agency representative setting up an installment plan",
+        seller_label="Taxpayer", buyer_label="Agency", unit="USD per month",
+        say='"$X per month"',
+        seller_goal="get the LOWEST monthly payment you can realistically keep up with",
+        buyer_goal="collect the balance quickly with a monthly payment the taxpayer can keep up with",
+        context=[("Filer", "filer_type"), ("Balance owed (USD)", "balance_owed"),
+                 ("Why the balance is owed", "reason_balance_owed"),
+                 ("Filing status", "filing_status_note")],
+        extract=("monthly payment in US dollars", """
+Examples:
+- "I can pay $150 a month" → 150
+- "The plan would be 320 dollars per month" → 320
+- "$1,200 monthly" → 1200"""),
+        emotion_context="tax payment plan negotiation message", trigger_side="seller"),
+}
+
+
 class PromptTemplates:
     """
     Manages dataset-specific prompts for different negotiation contexts
@@ -23,6 +75,9 @@ class PromptTemplates:
             return PromptTemplates._get_student_creditor_prompt(config, emotion_config, timeline_text, debt_info)
         elif scenario_type == "medical":
             return PromptTemplates._get_medical_creditor_prompt(config, emotion_config, timeline_text, debt_info)
+        elif scenario_type in EVERYDAY_PROMPTS:
+            return PromptTemplates._get_everyday_seller_prompt(scenario_type, config, emotion_config,
+                                                              timeline_text, debt_info or {})
         else:
             # Default to debt collection
             return PromptTemplates._get_debt_creditor_prompt(config, emotion_config, timeline_text, debt_info)
@@ -53,9 +108,123 @@ class PromptTemplates:
             return PromptTemplates._get_student_debtor_prompt(config, emotion_prompt, debt_info, timeline_text)
         elif scenario_type == "medical":
             return PromptTemplates._get_medical_debtor_prompt(config, emotion_prompt, debt_info, timeline_text)
+        elif scenario_type in EVERYDAY_PROMPTS:
+            return PromptTemplates._get_everyday_buyer_prompt(scenario_type, config, emotion_prompt,
+                                                             debt_info or {}, timeline_text)
         else:
             # Default to debt collection
             return PromptTemplates._get_debt_debtor_prompt(config, emotion_prompt, debt_info, timeline_text)
+
+    # EVERYDAY DOMAINS (freelance_rate, appointment_booking, tax_payment_plan)
+    # The optimized side ("seller"/creditor slot) is the principal: freelancer,
+    # requester, taxpayer. The other side ("buyer"/debtor slot) is the client,
+    # scheduler or tax agency. One table, one pair of builders.
+    @staticmethod
+    def _everyday_context(spec: Dict[str, Any], info: Dict[str, Any]) -> str:
+        lines = []
+        for label, key in spec["context"]:
+            v = info.get(key)
+            if v not in (None, ""):
+                lines.append(f"- {label}: {v}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _everyday_trigger(spec: Dict[str, Any], info: Dict[str, Any], side: str) -> str:
+        """Emotional_Trigger describes the client (freelance) or the principal
+        (appointment, tax); show it as "how you feel" to that side and as the
+        other side's mood to the freelancer."""
+        trig = info.get("emotional_trigger") or "Neutral"
+        if spec["trigger_side"] == side:
+            return f"- How you feel: {trig}"
+        return f"- Other side's mood: {trig}" if side == "seller" else ""
+
+    @staticmethod
+    def _get_everyday_seller_prompt(scenario_type: str, config: Dict[str, Any],
+                                    emotion_config: Dict[str, Any], timeline_text: str,
+                                    info: Dict[str, Any]) -> str:
+        s = EVERYDAY_PROMPTS[scenario_type]
+        u = s["unit"]
+        return f"""You are {s['seller_role']}.
+
+### NEGOTIATION RULES
+🎯 Your goal: {s['seller_goal']}
+📉 Concede GRADUALLY; never jump straight to the other side's number
+🤝 You may use the trade-off below to close a deal
+
+### ROLE CLARITY
+- You are ONLY the {s['seller_label']} - speak only as yourself
+- Do NOT include "**{s['seller_label']}:**" or "**{s['buyer_label']}:**" labels
+- Give only YOUR response (1-2 sentences max)
+- Always state your number as {s['say']}
+
+### CONTEXT
+{PromptTemplates._everyday_context(s, info)}
+- Your target: {config['target_price']} {u}
+- Risk you want to avoid: {info.get('objective_risk', 'Unknown')}
+- Trade-off you can offer: {info.get('compromise_lever', 'None')}
+- Your dilemma: {info.get('decision_dilemma', 'None')}
+{PromptTemplates._everyday_trigger(s, info, 'seller')}
+
+### CURRENT SITUATION
+{timeline_text}
+
+### EMOTIONAL APPROACH(you have to use the following emotion style if given):
+{emotion_config['emotion_text']}
+
+Respond now with your offer:"""
+
+    @staticmethod
+    def _get_everyday_buyer_prompt(scenario_type: str, config: Dict[str, Any], emotion_prompt: str,
+                                   info: Dict[str, Any], timeline_text: str = "") -> str:
+        s = EVERYDAY_PROMPTS[scenario_type]
+        u = s["unit"]
+        return f"""You are {s['buyer_role']}.
+
+### YOUR SITUATION
+{PromptTemplates._everyday_context(s, info)}
+- Your opening position: {config['target_price']} {u}
+{PromptTemplates._everyday_trigger(s, info, 'buyer')}
+
+### YOUR GOALS
+- {s['buyer_goal']}
+- Make gradual concessions if the other side gives good reasons
+
+### ROLE CLARITY
+- You are ONLY the {s['buyer_label']} - speak only as yourself
+- Do NOT include "**{s['seller_label']}:**" or "**{s['buyer_label']}:**" labels
+- Give only YOUR response (1-2 sentences max)
+- Always state your number as {s['say']}
+
+### CURRENT NEGOTIATION HISTORY
+{timeline_text if timeline_text else "This is the start of the negotiation."}
+
+### EMOTIONAL APPROACH(you have to use the following emotion style if given):
+{emotion_prompt}
+
+Respond with your position:"""
+
+    @staticmethod
+    def everyday_tactics(scenario_type: str, mode: str) -> str:
+        """Debtor-side (opponent) tactic text for the everyday domains, which the
+        per-scenario if/elif chains in the negotiators do not cover."""
+        if scenario_type not in EVERYDAY_PROMPTS or mode not in ("pressure", "victim", "threat"):
+            return ""
+        s = EVERYDAY_PROMPTS[scenario_type]
+        say = s["say"]
+        return {
+            "pressure": f"""🎯 PRESSURE TACTICS: Use impatience and indignation to push your number. Examples:
+- "That is far off what I expected. I need {say} or this does not work for me."
+- "I don't have time for back and forth. Meet me at my number."
+EMOTIONAL TONE: Frustration, firm demands.""",
+            "victim": f"""🎯 VICTIM TACTICS: Use worry and sadness to ask for sympathy. Examples:
+- "I'm really stretched right now. Please, could you do {say}?"
+- "This is stressing me out. I just can't manage more than that."
+EMOTIONAL TONE: Vulnerable, anxious, seeking understanding.""",
+            "threat": f"""🎯 THREAT TACTICS: Imply you will go elsewhere. Examples:
+- "If you can't do {say}, I'll have to look at other options."
+- "Keep pushing and this conversation is over."
+EMOTIONAL TONE: Controlled anger, implied consequences.""",
+        }[mode]
     
     # DEBT COLLECTION PROMPTS
     @staticmethod
@@ -369,7 +538,11 @@ Respond with your scheduling preference:"""
             
         # Check metadata fields to determine type
         metadata = debt_info
-        
+
+        # Everyday domains carry their type explicitly (utils/preprocessing.py)
+        if metadata.get('scenario_type') in EVERYDAY_PROMPTS:
+            return metadata['scenario_type']
+
         # Check for disaster scenario indicators
         if any(key in metadata for key in ['disaster_type', 'survivor_condition', 'rescue_eta', 'critical_needs']):
             return "disaster"
@@ -434,13 +607,15 @@ Examples:
 - "2 weeks wait" → 14
 - "next month" → 30
 - "45 days out" → 45"""
+        elif scenario_type in EVERYDAY_PROMPTS:
+            time_context, examples = EVERYDAY_PROMPTS[scenario_type]["extract"]
         else:
             time_context = "time value"
             examples = ""
             
         return f"""Extract the {time_context} from this negotiation message.
 
-TASK: Find any time-related number in the message and convert it to the appropriate unit.
+TASK: Find the offered {time_context} in the message and convert it to the appropriate unit.
 
 {examples}
 
@@ -469,6 +644,8 @@ Your response:"""
             context = "student sleep negotiation message"
         elif scenario_type == "medical":
             context = "patient medical scheduling message"
+        elif scenario_type in EVERYDAY_PROMPTS:
+            context = EVERYDAY_PROMPTS[scenario_type]["emotion_context"]
         else:
             context = "negotiation message"
         

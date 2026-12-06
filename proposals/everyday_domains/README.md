@@ -11,7 +11,13 @@ Status: **wired in; 100 SYNTHETIC rows per domain in `emomas/data/`.**
 - Validate any file with `python scripts/validate_domain_csvs.py [DIR [REVIEW_DIR]]`.
   It also writes `review_sample_<domain>.csv` here: 10 %, stratified by outcome, with columns for Reviewer_OK and Reviewer_Note.
 - The 5-row hand-written samples in this folder are kept for the selftest.
-- The experiment runners (`emomas/experiments`) still have no prompts for these domains.
+- The experiment runner takes them: `python experiments/run_all_datasets.py --dataset_type freelance_rate`
+  (or `appointment_booking`, `tax_payment_plan`; `all` still means the four paper datasets).
+  - Preprocessing: `utils/preprocessing.py` (`EVERYDAY_SPECS`); prompts: `llm/prompt_templates.py`
+    (`EVERYDAY_PROMPTS`); units, tolerance, direction: `llm/time_parse.py`.
+  - The optimized (creditor/seller) side is the principal: freelancer, requester, taxpayer.
+    The other side is the client, scheduler or tax agency. `freelance_rate` is `higher_is_better`.
+  - The recorded Outcome / Agreed_Value are not shown to the negotiators.
 
 Scope: these are benign negotiation scenarios in the EmoMAS sense (CLAUDE.md §2, §6):
 
