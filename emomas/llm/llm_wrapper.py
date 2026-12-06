@@ -3,7 +3,6 @@ LLM wrapper for online/offline models
 """
 
 import os
-from typing import Optional, Union, List
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage
@@ -159,7 +158,7 @@ class LLMWrapper:
                     print(f"✅ Model {actual_model} found on HuggingFace Hub")
                 except Exception as hub_e:
                     print(f"⚠️ Model {actual_model} not found on Hub: {hub_e}")
-                    print(f"🔄 Trying to load anyway (might be cached locally)...")
+                    print("🔄 Trying to load anyway (might be cached locally)...")
                 
                 return self._initialize_offline_model(actual_model)
             except ImportError as ie:
@@ -168,7 +167,7 @@ class LLMWrapper:
                 return ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
             except Exception as e:
                 print(f"❌ Failed to load offline model for {self.role}: {e}")
-                print(f"🔄 Falling back to GPT-4o-mini...")
+                print("🔄 Falling back to GPT-4o-mini...")
                 return ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
         
         # Online models
@@ -326,7 +325,7 @@ class LLMWrapper:
                     self.model = None
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
-                        print(f"🧹 GPU cache cleared")
+                        print("🧹 GPU cache cleared")
             
             def _load_model_and_tokenizer(self):
                 """Internal method to load model and tokenizer"""
@@ -438,7 +437,7 @@ class LLMWrapper:
                 # Add quantization dependencies if needed
                 if load_in_8bit or load_in_4bit:
                     try:
-                        import bitsandbytes
+                        import bitsandbytes  # noqa: F401  (availability check)
                     except ImportError:
                         print("⚠️ bitsandbytes not installed. Install with: pip install bitsandbytes")
                         load_in_8bit = False
@@ -529,10 +528,10 @@ class LLMWrapper:
         
         # Load immediately only if not using lazy loading
         if not self.lazy_load:
-            print(f"🔄 Loading model immediately (lazy_load=False)")
+            print("🔄 Loading model immediately (lazy_load=False)")
             offline_model._load_model()
         else:
-            print(f"⏳ Lazy loading enabled - model will load on first use")
+            print("⏳ Lazy loading enabled - model will load on first use")
         
         return offline_model
     
@@ -555,7 +554,7 @@ class LLMWrapper:
                     api_key=api_key,
                     base_url="https://api.deepseek.com"
                 )
-                print(f"✅ DeepSeek API client initialized")
+                print("✅ DeepSeek API client initialized")
             
             def invoke(self, messages, temperature: float = 0.7, max_tokens: int = 512):
                 """Invoke DeepSeek API with OpenAI-compatible format"""
@@ -633,30 +632,6 @@ class LLMWrapper:
     def invoke(self, messages, temperature: float = 0.7, **kwargs):
         """Invoke the LLM model"""
         return self.model.invoke(messages, temperature=temperature, **kwargs)
-    
-    def cleanup(self):
-        """Clean up GPU memory (for offline models)"""
-        if hasattr(self.model, 'cleanup'):
-            self.model.cleanup()
-        elif hasattr(self.model, 'unload_model'):
-            self.model.unload_model()
-        elif hasattr(self.model, 'model') and hasattr(self.model.model, 'to'):
-            # Move offline model to CPU to free GPU memory
-            try:
-                if TRANSFORMERS_AVAILABLE and torch.cuda.is_available():
-                    print(f"🧹 Cleaning up GPU memory for {self.role}...")
-                    self.model.model.to('cpu')
-                    torch.cuda.empty_cache()
-                    print(f"✅ GPU memory cleaned for {self.role}")
-            except Exception as e:
-                print(f"⚠️ Failed to cleanup GPU memory for {self.role}: {e}")
-    
-    def __del__(self):
-        """Destructor to ensure cleanup"""
-        try:
-            self.cleanup()
-        except:
-            pass  # Ignore errors during destruction
     
     def cleanup(self):
         """Clean up GPU memory (for offline models)"""

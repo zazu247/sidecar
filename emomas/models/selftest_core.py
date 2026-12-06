@@ -1,5 +1,5 @@
 """
-EmoMAS core checks (BUGFIX_PLAN items 7-13). Run from emomas/:  python models/selftest_core.py
+EmoMAS core checks (docs/bugfix-log-2026-12-05.md items 7-13). Run from emomas/:  python models/selftest_core.py
 
 No LLM is called. If langgraph / langchain are not installed (a bare venv), small
 stand-ins are registered so the negotiator modules import; the pod image has the
@@ -232,10 +232,12 @@ def t_qlearning_baseline():
     from models.rl_agents import QLearningEmotionModel
     m = QLearningEmotionModel(seed=0)
     keys = []
+    current = "neutral"
     for r, d in enumerate(["neutral", "angry", "fear"], start=1):
         out = m.select_emotion({"round": r, "debtor_emotion": d,
-                                "current_emotion": "neutral" if r == 1 else out["emotion"],
+                                "current_emotion": current,
                                 "gap_size": 5.0, "target_value": 30.0})
+        current = out["emotion"]
         keys.append(out["state_key"])
         check(out["emotion"] in m.emotions, "name returned")
     check(keys[0] == "N|N|early|small" and keys[2].split("|")[2] == "crisis", f"state key {keys}")
@@ -247,6 +249,62 @@ def t_qlearning_baseline():
     print("  Q-learning baseline: 392-state key, learns every turn after reset()  OK")
 
 
+def t_everyday_domains():
+    """The runner accepts the three everyday domains: preprocessing, prompts,
+    units, direction and extraction, from the real CSVs in emomas/data."""
+    from utils.preprocessing import preprocess_all_scenarios
+    from llm.prompt_templates import PromptTemplates
+    data = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+    expect = {"freelance_rate": ("higher_is_better", "USD/hour"),
+              "appointment_booking": ("lower_is_better", "days"),
+              "tax_payment_plan": ("lower_is_better", "USD/month")}
+    emo = {"emotion_text": "calm"}
+    for name, (direction, unit) in expect.items():
+        csv_path = os.path.join(data, f"{name}_scenarios.csv")
+        for st in (name, "auto"):
+            sc = preprocess_all_scenarios(csv_path, scenario_type=st, n_scenarios=3)
+            check(len(sc) == 3 and sc[0]["id"].startswith(name), f"{name} preprocess ({st})")
+        s = sc[0]
+        check(PromptTemplates.detect_scenario_type(s["metadata"]) == name, f"{name} detected")
+        check(tp.direction(name) == direction and tp.unit(name) == unit, f"{name} unit/direction")
+        check(s["seller"]["target_price"] != s["buyer"]["target_price"], f"{name} gap")
+        # seller wants the better side of the buyer's opening
+        better = (s["seller"]["target_price"] > s["buyer"]["target_price"]) == (direction == "higher_is_better")
+        check(better, f"{name} seller target better than opponent opening")
+        cp = PromptTemplates.get_creditor_prompt(name, s["seller"], emo, "", s["metadata"])
+        dp = PromptTemplates.get_debtor_prompt(name, s["buyer"], "", s["metadata"], "")
+        check(str(s["seller"]["target_price"]) in cp and "creditor" not in cp.lower(), f"{name} seller prompt")
+        check(str(s["buyer"]["target_price"]) in dp and "creditor" not in dp.lower(), f"{name} buyer prompt")
+        check("{" not in PromptTemplates.get_time_extraction_prompt(name).replace("{message}", ""),
+              f"{name} extraction prompt formatted")
+        check(PromptTemplates.everyday_tactics(name, "pressure"), f"{name} tactics")
+    check(tp.extract_time_fallback("I can do $45 per hour", "freelance_rate") == 45.0, "rate parse")
+    check(tp.extract_time_fallback("How about $1,200 a month?", "tax_payment_plan") == 1200.0, "monthly parse")
+    check(tp.extract_time_fallback("I can fit you in 2 weeks", "appointment_booking") == 14.0, "days parse")
+    check(tp.outcome_ratio(50, 40, "higher_is_better") == 0.8, "higher_is_better ratio")
+    check(tp.outcome_ratio(50, 60, "higher_is_better") == 1.0, "higher_is_better at/above target")
+    check(tp.is_agreement(45, 46.5, "freelance_rate") and not tp.is_agreement(45, 48, "freelance_rate"),
+          "rate tolerance")
+    print("  everyday domains: preprocess, detect, prompts, units, direction, parsing  OK")
+
+
+def t_summary_targets():
+    """Summaries use the result's real target; no 30-day default."""
+    from utils.statistical_analysis import extract_results_from_negotiations
+    check(tp.result_target({}) is None and tp.result_ratio({"collection_days": 20}) is None,
+          "no target -> None, not 30")
+    check(tp.result_target({"creditor_target_days": 45}) == 45.0, "real target kept")
+    r = {"creditor_target_days": 50.0, "collection_days": 40.0, "utility_direction": "higher_is_better"}
+    check(tp.result_ratio(r) == 0.8, "freelance summary ratio uses direction")
+    check(tp.result_ratio({"creditor_target_days": 7.0, "collection_days": 14.0}) == 0.5, "days ratio")
+    _, rates, _ = extract_results_from_negotiations(
+        [{"final_state": "accept", "collection_days": 40.0, "creditor_target_days": 50.0,
+          "utility_direction": "higher_is_better"},
+         {"final_state": "accept", "collection_days": 60.0}], scenarios=[])
+    check(rates == [0.8, 0.0], f"stats: own target/direction, missing target -> 0 not 30-day ({rates})")
+    print("  summaries: real target or none (no 30-day default), direction-aware  OK")
+
+
 def main():
     print(f"EmoMAS core selftest{' (langgraph/langchain stubbed)' if STUBBED else ''}")
     t_units_and_parsing()
@@ -256,6 +314,8 @@ def main():
     t_orchestrator_targeted_update()
     t_bayesian_end_to_end()
     t_qlearning_baseline()
+    t_everyday_domains()
+    t_summary_targets()
     print("CORE OK: units, agreement, 392-state Q-learning, crisis, clamp, targeted reliability.")
     return 0
 

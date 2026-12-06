@@ -229,7 +229,7 @@ def check_utility_signs():
     # the verifier's reward follows the same sign, and manipulation only discounts
     for d, good, bad in (("lower_is_better", 80.0, 120.0), ("higher_is_better", 120.0, 80.0)):
         v = ObjectiveVerifier(dispatch={n: (lambda c: None) for n in PODS})
-        for i, a in enumerate((good, bad)):
+        for i in range(2):
             v.add_objective(Objective(f"o{i}", "node_a", "anchoring", "debt", i, 100.0, d))
         rw = []
         for i, a in enumerate((good, bad)):

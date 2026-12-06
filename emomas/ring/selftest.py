@@ -18,7 +18,6 @@ Covers:
 import os
 import sys
 import asyncio
-import struct
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # emomas/ on path

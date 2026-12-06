@@ -19,11 +19,24 @@ BEDTIME_ANCHOR_HOUR = 20          # 8 PM
 BEDTIME_ANCHOR_LABEL = "8 PM"
 
 UNITS = {"debt": "days", "medical": "days", "disaster": "minutes",
-         "student": f"minutes past {BEDTIME_ANCHOR_LABEL}"}
-SHORT_UNITS = {"debt": "days", "medical": "days", "disaster": "minutes", "student": "minutes"}
+         "student": f"minutes past {BEDTIME_ANCHOR_LABEL}",
+         # everyday domains (scenario type = dataset id, see utils/preprocessing.py)
+         "freelance_rate": "USD per hour", "appointment_booking": "days",
+         "tax_payment_plan": "USD per month"}
+SHORT_UNITS = {"debt": "days", "medical": "days", "disaster": "minutes", "student": "minutes",
+               "freelance_rate": "USD/hour", "appointment_booking": "days",
+               "tax_payment_plan": "USD/month"}
 
 # Two offers within this distance count as agreement (scenario units).
-AGREEMENT_TOLERANCE = {"debt": 5.0, "medical": 5.0, "disaster": 5.0, "student": 15.0}
+AGREEMENT_TOLERANCE = {"debt": 5.0, "medical": 5.0, "disaster": 5.0, "student": 15.0,
+                       "freelance_rate": 2.0, "appointment_booking": 1.0,
+                       "tax_payment_plan": 10.0}
+
+# Which way is better for the optimized (seller/creditor) side. All four paper
+# datasets are lower_is_better (decision 14); freelance_rate is the first
+# higher_is_better domain (the freelancer wants a higher rate).
+DIRECTIONS = {"freelance_rate": "higher_is_better"}
+EVERYDAY = ("freelance_rate", "appointment_booking", "tax_payment_plan")
 
 # Gap is "large" when it exceeds this fraction of the negotiator's target.
 LARGE_GAP_FRACTION = 0.25
@@ -62,9 +75,14 @@ def extract_time_fallback(text: str, scenario: str) -> Optional[float]:
         if m:
             return float(m[-1]) + 60.0
         return bedtime_minutes(text)
+    if scenario in ("freelance_rate", "tax_payment_plan"):
+        # dollar amounts: "$45/hour", "45 dollars an hour", "$250 a month"
+        found = re.findall(r"\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)|(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:dollars|usd)", low)
+        vals = [a or b for a, b in found]
+        return float(vals[-1].replace(",", "")) if vals else None
     if scenario == "disaster":
         table = [(r"(\d+(?:\.\d+)?)\s*minutes?", 1.0), (r"(\d+(?:\.\d+)?)\s*hours?", 60.0)]
-    else:                          # debt, medical: days
+    else:                          # debt, medical, appointment_booking: days
         table = [(r"(\d+(?:\.\d+)?)\s*days?", 1.0), (r"(\d+(?:\.\d+)?)\s*weeks?", 7.0),
                  (r"(\d+(?:\.\d+)?)\s*months?", 30.0)]
     for pat, mult in table:
@@ -96,9 +114,34 @@ def gap_is_large(gap: float, target: Optional[float]) -> bool:
     return abs(gap) > LARGE_GAP_FRACTION * abs(target)
 
 
-def outcome_ratio(target: Optional[float], achieved: Optional[float]) -> float:
-    """Collection-rate style reward in [0, 1] for lower-is-better scenarios:
-    1.0 at or better than target, falling as the agreed value overshoots it."""
+def direction(scenario: str) -> str:
+    return DIRECTIONS.get(scenario, "lower_is_better")
+
+
+def outcome_ratio(target: Optional[float], achieved: Optional[float],
+                  utility_direction: str = "lower_is_better") -> float:
+    """Collection-rate style reward in [0, 1]: 1.0 at or better than target,
+    falling as the agreed value misses it (above target when lower_is_better,
+    below it when higher_is_better)."""
     if target is None or achieved is None or target <= 0 or achieved <= 0:
         return 0.0
+    if utility_direction == "higher_is_better":
+        return min(1.0, achieved / target)
     return min(1.0, target / achieved)
+
+
+def result_target(result: dict) -> Optional[float]:
+    """The negotiation's real target, or None. Summaries used to read a missing
+    target as 30 (days), whatever the domain's unit."""
+    t = result.get("creditor_target_days")
+    return float(t) if t is not None else None
+
+
+def result_ratio(result: dict) -> Optional[float]:
+    """outcome_ratio for one negotiation result dict; None when it has no
+    target (the caller should skip it rather than invent one)."""
+    target = result_target(result)
+    if target is None or target <= 0:
+        return None
+    return outcome_ratio(target, result.get("collection_days"),
+                         result.get("utility_direction", "lower_is_better"))

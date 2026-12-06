@@ -392,7 +392,7 @@ def test_everyday_domains_replay():
     from dataset.seeder import _DATA_DIR
     tmp = tempfile.mkdtemp()
     try:
-        for name, m in MAPPINGS.items():
+        for m in MAPPINGS.values():
             if not m.get("optional"):
                 shutil.copy(os.path.join(_DATA_DIR, m["file"]), tmp)
         counts0 = seed_all(_loader(), data_dir=tmp, limit_per=2)
@@ -448,7 +448,7 @@ def test_everyday_domains_replay():
             continue
         assert seed_dataset(full, ds) == 100
         ids = full.seed_ids_by_payload(ds, "Case_ID")
-        assert full.get(ids["1"]).domain_payload.get("Data_Origin") == "synthetic_template_v1"
+        assert full.get(ids["1"]).domain_payload.get("Data_Origin", "").startswith("synthetic_template_v")
         recs = recorded_outcomes(ds)
         want = sum(1 for r in recs if r["agreement"] and
                    v_util(r["target"], r["agreed_value"], r["direction"]) > 0)

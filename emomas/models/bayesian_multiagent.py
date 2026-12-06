@@ -448,7 +448,7 @@ Return JSON array with 7 items - one for each emotion."""
                             'strategic_value': assessment['strategic_value']
                         }
                 
-                print(f"        🤔 EmotionalCoherence LLM analysis complete")
+                print("        🤔 EmotionalCoherence LLM analysis complete")
                 
             except Exception as e:
                 print(f"⚠️ LLM coherence check failed: {e}")
@@ -600,7 +600,7 @@ class BayesianTransitionOrchestrator:
         argmax(reliability) in every context the agent had ever seen, whatever it
         had predicted, so weight grew where it was already largest.)
         """
-        print(f"\n🎯 DEBUG learn_from_trajectory called:")
+        print("\n🎯 DEBUG learn_from_trajectory called:")
         print(f"  Success: {success}")
         print(f"  Negotiation rounds: {negotiation_rounds}")
         
@@ -888,7 +888,7 @@ class BayesianTransitionModel:
                         visits.append((agent_name, context_key, target))
 
         if not agent_performance:
-            print(f"  ⚠️ No agent performance data collected")
+            print("  ⚠️ No agent performance data collected")
             return
         for agent, perf in agent_performance.items():
             if perf['total_predictions'] > 0:
@@ -1089,7 +1089,7 @@ class BayesianTransitionModel:
         else:
             lines.append("GAME THEORY STRATEGY:")
             lines.append(f"  Selected: {EMOTION_NAMES[bayesian_result['selected_emotion']]}")
-            lines.append(f"  Payoff-based decision for non-adversarial context")
+            lines.append("  Payoff-based decision for non-adversarial context")
         
         return "\n".join(lines)
     
@@ -1133,7 +1133,7 @@ class BayesianTransitionModel:
         target = negotiation_result.get('creditor_target_days')
         achieved = negotiation_result.get('collection_days')
         direction = negotiation_result.get('utility_direction', 'lower_is_better')
-        collection_rate = time_parse.outcome_ratio(target, achieved) if success else 0.0
+        collection_rate = time_parse.outcome_ratio(target, achieved, direction) if success else 0.0
         # Character matches: learn from the verifier's manipulation-discounted
         # reward R = clip(O_i) * (1 - m) instead of the raw collection rate, so a
         # manipulative agreement raises reliability less, or lowers it (R < 0).
@@ -1277,7 +1277,7 @@ def run_bayesian_transition_experiment(
     print("="*80)
     print(f"Iterations: {iterations}")
     print(f"Scenarios: {len(scenarios)}")
-    print(f"Mode: Detailed logging enabled")
+    print("Mode: Detailed logging enabled")
     print("="*80)
     
     for iteration in range(iterations):
@@ -1310,8 +1310,9 @@ def run_bayesian_transition_experiment(
                     'final_state': result.get('final_state', 'unknown'),
                     'success': result.get('success', False),
                     'collection_days': result.get('collection_days') or 0,
-                    'creditor_target_days': result.get('creditor_target_days', 30),
-                    'collection_rate': min(1.0, result.get('creditor_target_days', 30) / max(1, result.get('collection_days') or 30)),  # MATCH VANILLA
+                    # the row's real target (None if it has none), never a 30-day default
+                    'creditor_target_days': time_parse.result_target(result),
+                    'collection_rate': time_parse.result_ratio(result) if result.get('success') else 0.0,
                     'negotiation_rounds': result.get('negotiation_rounds', 0),
                     'final_gap': result.get('final_gap', 0),
                     'initial_gap': result.get('initial_gap', 0)
@@ -1454,10 +1455,9 @@ def run_bayesian_transition_experiment(
     # Collection rates - MATCH VANILLA METHOD
     collection_rates = []
     for r in successful:
-        target_days = r.get('creditor_target_days', 30)
-        actual_days = r.get('collection_days') or target_days
-        if target_days > 0 and actual_days > 0:
-            collection_rate = min(1.0, target_days / actual_days)  # Higher is better
+        # the row's own target and direction; no 30-day default (time_parse.result_ratio)
+        collection_rate = time_parse.result_ratio(r)
+        if collection_rate is not None:
             collection_rates.append(collection_rate)
     
     # Rounds
@@ -1595,26 +1595,26 @@ def run_bayesian_transition_experiment(
     print("="*80)
     
     stats = results['summary_statistics']
-    print(f"\n🎯 PERFORMANCE METRICS:")
+    print("\n🎯 PERFORMANCE METRICS:")
     print(f"  Success Rate:        {stats['success_rate']:.1%}")
     print(f"  Collection Rate:     {stats['collection_rate']['mean']:.3f} ± {stats['collection_rate']['std']:.3f}")
     print(f"  Negotiation Rounds:  {stats['negotiation_rounds']['mean']:.1f} ± {stats['negotiation_rounds']['std']:.1f}")
     
-    print(f"\n🎭 EMOTION ANALYSIS:")
+    print("\n🎭 EMOTION ANALYSIS:")
     print(f"  Total Transitions:   {stats['emotion_transitions']['total_transitions']}")
     print(f"  Unique Transitions:  {stats['emotion_transitions']['unique_transitions']}")
     
     if stats['emotion_transitions']['most_common_transitions']:
-        print(f"  Top 3 Transitions:")
+        print("  Top 3 Transitions:")
         for trans, count in list(stats['emotion_transitions']['most_common_transitions'].items())[:3]:
             success_rate = results['transition_analysis']['transition_success_rates'].get(trans, 0)
             print(f"    {trans}: {count} times ({success_rate:.1%} success)")
     
-    print(f"\n🤖 AGENT PERFORMANCE:")
+    print("\n🤖 AGENT PERFORMANCE:")
     for agent, perf in stats['agent_performance'].items():
         print(f"  {agent}: {perf['accuracy']:.1%} ({perf['correct_predictions']}/{perf['total_predictions']})")
     
-    print(f"\n📈 DETAILED COUNTS:")
+    print("\n📈 DETAILED COUNTS:")
     print(f"  Negotiations: {stats['counts']['total_negotiations']} total")
     print(f"  Successful:   {stats['counts']['successful_negotiations']}")
     print(f"  Failed:       {stats['counts']['failed_negotiations']}")

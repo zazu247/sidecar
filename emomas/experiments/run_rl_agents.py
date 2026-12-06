@@ -16,7 +16,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from models.rl_agents import run_dqn_experiment, run_qlearning_experiment, TORCH_AVAILABLE
-from utils.helpers import load_scenarios
 
 
 def main():
@@ -145,7 +144,7 @@ def main():
     
     if args.agent_type == "dqn" or args.agent_type == "all":
         if TORCH_AVAILABLE:
-            print(f"\n🧠 Running DQN Agent...")
+            print("\n🧠 Running DQN Agent...")
             dqn_results = run_dqn_experiment(
                 scenarios=scenarios,
                 iterations=args.iterations,
@@ -161,7 +160,7 @@ def main():
             print("⚠️ Skipping DQN - PyTorch not available")
     
     if args.agent_type == "qlearning" or args.agent_type == "all":
-        print(f"\n📊 Running Q-Learning Agent...")
+        print("\n📊 Running Q-Learning Agent...")
         qlearning_results = run_qlearning_experiment(
             scenarios=scenarios,
             iterations=args.iterations,
@@ -180,7 +179,7 @@ def main():
     
     # Print comprehensive comparison
     if len(all_results) > 1:
-        print(f"\n" + "="*80)
+        print("\n" + "="*80)
         print("📊 RL AGENT COMPARISON")
         print("="*80)
         
@@ -204,7 +203,7 @@ def main():
         print(f"\n🏆 Best performing agent: {best_agent} ({best_success_rate:.1%} success rate)")
         
         # Agent-specific insights
-        print(f"\n🔍 AGENT-SPECIFIC INSIGHTS:")
+        print("\n🔍 AGENT-SPECIFIC INSIGHTS:")
         
         for agent_name, results in all_results.items():
             if agent_name == "dqn" and 'dqn_statistics' in results:
@@ -253,7 +252,7 @@ def main():
     print(f"\n💾 Comprehensive results saved to: {results_file}")
     print(f"📁 Individual results in: {out_dir}/")
     
-    print(f"\n📈 KEY FINDINGS FOR RESEARCH:")
+    print("\n📈 KEY FINDINGS FOR RESEARCH:")
     if len(all_results) == 1:
         agent_name = list(all_results.keys())[0]
         results = all_results[agent_name]
@@ -269,7 +268,7 @@ def main():
         print(f"  3. Best agent: {best_agent} outperformed others")
         print(f"  4. RL learning demonstrates adaptation over {args.iterations} iterations")
     
-    print(f"\n✅ RL agent experiments completed!")
+    print("\n✅ RL agent experiments completed!")
 
 
 if __name__ == "__main__":

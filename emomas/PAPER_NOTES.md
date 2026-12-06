@@ -51,9 +51,9 @@ standalone baseline). It follows the paper:
   The terminal reward is 1 + clip(O_i, −1, 1) on agreement and −0.5 on
   breakdown.
 
-(Before BUGFIX_PLAN item 10, both agents departed from the paper in several
+(Before docs/bugfix-log-2026-12-05.md item 10, both agents departed from the paper in several
 ways: ε-greedy exploration, different state bins and γ=0.95. Worse, neither
-actually learned during a run. See BUGFIX_PLAN.md.)
+actually learned during a run. See docs/bugfix-log-2026-12-05.md.)
 
 ## §3.4 — Emotional Coherence Agent
 

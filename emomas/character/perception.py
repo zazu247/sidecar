@@ -22,7 +22,7 @@ vs theirs, and the gap against its own target).
 
 import math
 import re
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 EMOTIONS7 = ("happy", "surprising", "angry", "sad", "disgust", "fear", "neutral")
 SYNONYMS = {

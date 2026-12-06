@@ -4,15 +4,13 @@ Includes Nash Equilibrium, Minimax, and Strategic Dominance approaches
 """
 
 import numpy as np
-import itertools
-from typing import Dict, List, Any, Optional, Tuple
+from llm import time_parse
+from typing import Dict, List, Any, Tuple
 from models.base_model import BaseEmotionModel
 import json
 from datetime import datetime
 import os
-from scipy.optimize import minimize
-from scipy.spatial.distance import euclidean
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 
 class NashEquilibriumEmotionModel(BaseEmotionModel):
     """Nash Equilibrium based emotion selection for debt negotiation"""
@@ -44,7 +42,6 @@ class NashEquilibriumEmotionModel(BaseEmotionModel):
     def _initialize_payoff_matrix(self):
         """Initialize empirical payoff matrix based on emotion psychology"""
         emotions = self.emotions
-        n = len(emotions)
         
         # Initialize with domain knowledge
         payoffs = {}
@@ -698,37 +695,6 @@ def run_gametheory_experiment(
     debtor_emotion: str = "neutral",
     debtor_model_type: str = "vanilla",
     max_dialog_len: int = 30,
-    out_dir: str = "results/gametheory"
-) -> Dict[str, Any]:
-    """Run Game Theory experiment - defaults to Nash Equilibrium"""
-    
-    # Create output directory
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir, exist_ok=True)
-    
-    print(f"🎯 Running Game Theory Experiment - Nash Equilibrium")
-    
-    # Use Nash Equilibrium by default
-    return run_nash_equilibrium_experiment(
-        scenarios=scenarios,
-        iterations=iterations,
-        model_creditor=model_creditor,
-        model_debtor=model_debtor,
-        debtor_emotion=debtor_emotion,
-        debtor_model_type=debtor_model_type,
-        max_dialog_len=max_dialog_len,
-        out_dir=out_dir
-    )
-
-
-def run_gametheory_experiment(
-    scenarios: List[Dict[str, Any]],
-    iterations: int = 5,
-    model_creditor: str = "gpt-4o-mini",
-    model_debtor: str = "gpt-4o-mini",
-    debtor_emotion: str = "neutral",
-    debtor_model_type: str = "vanilla",
-    max_dialog_len: int = 30,
     out_dir: str = "results/nash_equilibrium"
 ) -> Dict[str, Any]:
     """Run Nash Equilibrium based emotion optimization experiment"""
@@ -796,7 +762,7 @@ def run_gametheory_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -809,9 +775,10 @@ def run_gametheory_experiment(
     
     for i, negotiation in enumerate(all_negotiations):
         if negotiation.get('final_state') == 'accept' and negotiation.get('collection_days'):
-            target = target_days_list[i]
-            actual = negotiation['collection_days']
-            rate = target / actual if actual > 0 else 0
+            # the result's own target and direction (freelance_rate is higher_is_better)
+            rate = time_parse.result_ratio(negotiation)
+            if rate is None:
+                rate = time_parse.outcome_ratio(target_days_list[i], negotiation['collection_days'])
             collection_rates.append(rate)
     
     # Enhance results with comprehensive statistical analysis
@@ -934,7 +901,7 @@ def run_minimax_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -947,9 +914,10 @@ def run_minimax_experiment(
     
     for i, negotiation in enumerate(all_negotiations):
         if negotiation.get('final_state') == 'accept' and negotiation.get('collection_days'):
-            target = target_days_list[i]
-            actual = negotiation['collection_days']
-            rate = target / actual if actual > 0 else 0
+            # the result's own target and direction (freelance_rate is higher_is_better)
+            rate = time_parse.result_ratio(negotiation)
+            if rate is None:
+                rate = time_parse.outcome_ratio(target_days_list[i], negotiation['collection_days'])
             collection_rates.append(rate)
     
     # Enhance results with comprehensive statistical analysis
@@ -1065,7 +1033,7 @@ def run_strategic_dominance_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -1078,9 +1046,10 @@ def run_strategic_dominance_experiment(
     
     for i, negotiation in enumerate(all_negotiations):
         if negotiation.get('final_state') == 'accept' and negotiation.get('collection_days'):
-            target = target_days_list[i]
-            actual = negotiation['collection_days']
-            rate = target / actual if actual > 0 else 0
+            # the result's own target and direction (freelance_rate is higher_is_better)
+            rate = time_parse.result_ratio(negotiation)
+            if rate is None:
+                rate = time_parse.outcome_ratio(target_days_list[i], negotiation['collection_days'])
             collection_rates.append(rate)
     
     # Enhance results with comprehensive statistical analysis

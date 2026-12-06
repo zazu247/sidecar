@@ -5,13 +5,26 @@ Status: **wired in; 100 SYNTHETIC rows per domain in `emomas/data/`.**
 - The seeder (`MAPPINGS`, optional), the verifier (`DATASETS`) and outcome replay
   (`verifier/replay.py`, `scripts/replay_recorded_outcomes.py`) know the three domains.
 - The rows come from `scripts/generate_everyday_rows.py`: a seeded template generator.
-  No language model was used. Every row has `Data_Origin = synthetic_template_v1`.
+  No language model was used. Every row has `Data_Origin = synthetic_template_v2`.
   - Outcome mix: 40 wins, 30 short of target, 30 walk-aways; 10 flagged as manipulated.
   - Generic descriptors only, no names.
+  - v2: each row also has the principal's opening ask (`Freelancer_Opening_Ask_USD_per_hour`,
+    `Requester_Opening_Ask_Days`, `Taxpayer_Opening_Offer_Monthly_Payment_USD`). The target lies
+    between the two openings and the agreed value never goes past either side's opening.
+    Levers, dilemmas, flexibility, risks and reasons come from each service's (or filer's) own
+    set; project hours and appointment waits are capped per service.
+    `python scripts/generate_everyday_rows.py --selftest` shows known-bad rows are rejected;
+    `--check` re-checks the files in `emomas/data`.
 - Validate any file with `python scripts/validate_domain_csvs.py [DIR [REVIEW_DIR]]`.
   It also writes `review_sample_<domain>.csv` here: 10 %, stratified by outcome, with columns for Reviewer_OK and Reviewer_Note.
 - The 5-row hand-written samples in this folder are kept for the selftest.
-- The experiment runners (`emomas/experiments`) still have no prompts for these domains.
+- The experiment runner takes them: `python experiments/run_all_datasets.py --dataset_type freelance_rate`
+  (or `appointment_booking`, `tax_payment_plan`; `all` still means the four paper datasets).
+  - Preprocessing: `utils/preprocessing.py` (`EVERYDAY_SPECS`); prompts: `llm/prompt_templates.py`
+    (`EVERYDAY_PROMPTS`); units, tolerance, direction: `llm/time_parse.py`.
+  - The optimized (creditor/seller) side is the principal: freelancer, requester, taxpayer.
+    The other side is the client, scheduler or tax agency. `freelance_rate` is `higher_is_better`.
+  - The recorded Outcome / Agreed_Value are not shown to the negotiators.
 
 Scope: these are benign negotiation scenarios in the EmoMAS sense (CLAUDE.md §2, §6):
 

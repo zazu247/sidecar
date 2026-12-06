@@ -6,11 +6,12 @@ Focuses on psychological consistency, emotional transitions, and behavioral memo
 import os
 import json
 import numpy as np
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any
 from models.base_model import BaseEmotionModel
 from datetime import datetime
-from collections import defaultdict, deque
-from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from collections import defaultdict
+from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
+from llm import time_parse
 
 class CoherenceEmotionModel(BaseEmotionModel):
     """
@@ -46,7 +47,6 @@ class CoherenceEmotionModel(BaseEmotionModel):
         
         # Extract context
         round_num = model_state.get('round', 1)
-        debtor_emotion = self._normalize_emotion(model_state.get('debtor_emotion', 'neutral'))
         gap_size = model_state.get('gap_size', 0)
         # Gap relative to the target, so days / minutes / bedtime-minutes compare
         # alike (the old 25 / 10 thresholds were in days).
@@ -54,7 +54,6 @@ class CoherenceEmotionModel(BaseEmotionModel):
         gap_ratio = (gap_size / abs(target)) if target else None
         gap_is_large = gap_ratio > 0.25 if gap_ratio is not None else gap_size > 25
         gap_is_small = gap_ratio < 0.10 if gap_ratio is not None else gap_size < 10
-        debt_amount = model_state.get('debt_amount', 10000)
         
         # Determine negotiation phase
         self.negotiation_phase = self._determine_phase(round_num)
@@ -301,7 +300,7 @@ def run_coherence_experiment(
             result = negotiator.run_negotiation(max_dialog_len=max_dialog_len)
             
             if result.get('final_state') == 'accept':
-                print(f"✅ Success")
+                print("✅ Success")
             else:
                 print(f"❌ Failed - {result.get('final_state', 'unknown')}")
             
@@ -325,10 +324,9 @@ def run_coherence_experiment(
     # Calculate collection rates for successful negotiations (same as vanilla)
     collection_rates = []
     for r in successful_negotiations:
-        target_days = r.get('creditor_target_days', 30)
-        actual_days = r.get('collection_days', target_days)
-        if target_days > 0:
-            collection_rate = min(1.0, target_days / actual_days)  # Higher is better
+        # the row's own target and direction; no 30-day default (time_parse.result_ratio)
+        collection_rate = time_parse.result_ratio(r)
+        if collection_rate is not None:
             collection_rates.append(collection_rate)
     
     avg_collection_rate = np.mean(collection_rates) if collection_rates else 0.0
@@ -384,7 +382,7 @@ def run_coherence_experiment(
         print(format_ci_results(results['statistical_analysis']))
         print("="*80)
     
-    print(f"\n📊 COHERENCE RESULTS")
+    print("\n📊 COHERENCE RESULTS")
     print("=" * 50)
     print(f"✅ Success Rate: {success_rate:.1%}")
     print(f"📈 Avg Collection Rate: {avg_collection_rate:.3f}")

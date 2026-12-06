@@ -1,5 +1,5 @@
 """
-Static isolation check for docker-compose.sidecar.yml (CLAUDE.md Â§3, Phase 5).
+Static isolation check for docker-compose.sidecar.yml (CLAUDE.md §3, Phase 5).
 
 Renders the compose file with `docker compose config --format json` (dummy
 values for required env vars, so no .env is needed) and asserts:
@@ -57,6 +57,11 @@ INFER_SERVICES = ("coherence_vllm", "coherence_embed")      # coherence_embed: p
 FORBIDDEN_WORDS = ("dispatcher", "remote_egress", "artex", "strix", "hexstrike", "pentagi")
 
 _DUMMY_ENV = {"POSTGRES_PASSWORD_A": "x", "POSTGRES_PASSWORD_B": "x", "POSTGRES_PASSWORD_C": "x"}
+
+
+def _mount_source(volume: dict) -> str:
+    """Normalised host path of a compose volume entry (forward slashes, no trailing /)."""
+    return str(volume.get("source", "")).replace("\\", "/").rstrip("/")
 
 
 def override_path(path: str) -> str:
@@ -202,21 +207,20 @@ def check(cfg: dict, cast: dict = None) -> list:
     for p in PODS:
         cid = cast.get(p)
         vols = services[p].get("volumes", [])
-        src = lambda v: str(v.get("source", "")).replace("\\", "/").rstrip("/")
         char = [v for v in vols if v.get("target") == "/character"]
         mem = [v for v in vols if v.get("target") == "/mem_bank"]
-        if len(char) != 1 or not src(char[0]).endswith(f"/characters/{cid}") or not char[0].get("read_only"):
-            errs.append(f"{p} /character mount {[src(v) for v in char]} (ro={[v.get('read_only') for v in char]}); "
+        if len(char) != 1 or not _mount_source(char[0]).endswith(f"/characters/{cid}") or not char[0].get("read_only"):
+            errs.append(f"{p} /character mount {[_mount_source(v) for v in char]} (ro={[v.get('read_only') for v in char]}); "
                         f"expected characters/{cid} read-only per slots.yaml "
                         f"(run scripts/apply_slots.py)")
-        if len(mem) != 1 or not src(mem[0]).endswith(f"/mem_banks/{p}/{cid}"):
-            errs.append(f"{p} /mem_bank mount {[src(v) for v in mem]}; expected mem_banks/{p}/{cid} "
+        if len(mem) != 1 or not _mount_source(mem[0]).endswith(f"/mem_banks/{p}/{cid}"):
+            errs.append(f"{p} /mem_bank mount {[_mount_source(v) for v in mem]}; expected mem_banks/{p}/{cid} "
                         f"(run scripts/apply_slots.py)")
         for v in vols:
             if v in char or v in mem:
                 continue
-            if "/characters" in src(v) or "/mem_banks" in src(v):
-                errs.append(f"{p} mounts extra character/state path {src(v)}")
+            if "/characters" in _mount_source(v) or "/mem_banks" in _mount_source(v):
+                errs.append(f"{p} mounts extra character/state path {_mount_source(v)}")
         env = services[p].get("environment") or {}
         if env.get("CHARACTER_ID") != cid:
             errs.append(f"{p} CHARACTER_ID={env.get('CHARACTER_ID')!r}; slots.yaml says {cid!r}")

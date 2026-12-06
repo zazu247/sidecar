@@ -9,7 +9,6 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import argparse
-import json
 from datetime import datetime
 from dotenv import load_dotenv
 
@@ -62,8 +61,8 @@ def main():
     print("="*80)
     print(f"Iterations: {args.iterations}")
     print(f"Scenarios: {len(test_scenarios)}")
-    print(f"Agents: Transition Game Theory, HMM Patterns, Emotional Coherence")
-    print(f"Focus: Optimizing emotional state transitions")
+    print("Agents: Transition Game Theory, HMM Patterns, Emotional Coherence")
+    print("Focus: Optimizing emotional state transitions")
     print(f"Creditor Model: {args.model_creditor}")
     print(f"Debtor Model: {args.model_debtor}")
     print(f"Debtor Emotion: {args.debtor_emotion}")
@@ -95,19 +94,19 @@ def main():
     coll_rate = summary_stats.get('collection_rate', {})
     negotiation_rounds = summary_stats.get('negotiation_rounds', {})
     
-    print(f"\n🎯 CORE METRICS:")
+    print("\n🎯 CORE METRICS:")
     print(f"  Success Rate:        {success_rate:.1%}")
     print(f"  Collection Rate:     {coll_rate.get('mean', 0):.3f} ± {coll_rate.get('std', 0):.3f}")
     print(f"  Negotiation Rounds:  {negotiation_rounds.get('mean', 0):.1f} ± {negotiation_rounds.get('std', 0):.1f}")
     
-    print(f"\n📈 DISTRIBUTION:")
+    print("\n📈 DISTRIBUTION:")
     counts = summary_stats.get('counts', {})
     print(f"  Total Negotiations: {counts.get('total_negotiations', 0)}")
     print(f"  Successful:         {counts.get('successful_negotiations', 0)}")
     print(f"  Failed:             {counts.get('failed_negotiations', 0)}")
     
     # Agent performance
-    print(f"\n🤖 AGENT PERFORMANCE:")
+    print("\n🤖 AGENT PERFORMANCE:")
     agent_perf = summary_stats.get('agent_performance', {})
     for agent, perf in agent_perf.items():
         acc = perf.get('accuracy', 0)
@@ -117,10 +116,10 @@ def main():
     
     # Transition analysis
     if 'transition_analysis' in results:
-        print(f"\n🎭 TRANSITION ANALYSIS:")
+        print("\n🎭 TRANSITION ANALYSIS:")
         trans_analysis = results['transition_analysis']
         
-        print(f"  Most Successful Transitions:")
+        print("  Most Successful Transitions:")
         for trans, success_rate in trans_analysis.get('most_successful_transitions', [])[:5]:
             count = trans_analysis.get('transition_counts', {}).get(trans, 0)
             trans_display = trans.replace('→', '->')
@@ -128,7 +127,7 @@ def main():
     
     # Model learning statistics
     if model_stats:
-        print(f"\n🧠 MODEL LEARNING STATISTICS:")
+        print("\n🧠 MODEL LEARNING STATISTICS:")
         print(f"  Total Transitions: {summary_stats.get('emotion_transitions', {}).get('total_transitions', 0)}")
         
         if 'learning' in model_stats:
@@ -138,7 +137,7 @@ def main():
             learning_summary = learning.get('learning_summary', {})
             print(f"  Learning Success Rate: {learning_summary.get('success_rate', 0):.1%}")
     
-    print(f"\n📈 KEY INSIGHTS FOR PAPER:")
+    print("\n📈 KEY INSIGHTS FOR PAPER:")
     print(f"  1. Bayesian transition optimization achieved {success_rate:.1%} success rate")
     print(f"  2. Average collection rate: {coll_rate.get('mean', 0):.3f} ± {coll_rate.get('std', 0):.3f}")
     # print(f"  3. Agent accuracy ranges from {' to '.join([f'{v.get(\"accuracy\", 0):.1%}' for v in agent_perf.values()])}")
@@ -179,7 +178,7 @@ def main():
         if model_stats and 'learning' in model_stats:
             learning = model_stats['learning']
             learning_summary = learning.get('learning_summary', {})
-            f.write(f"\nLEARNING SUMMARY:\n")
+            f.write("\nLEARNING SUMMARY:\n")
             f.write(f"  Learning Events: {learning.get('learning_events', 0)}\n")
             f.write(f"  Learning Success Rate: {learning_summary.get('success_rate', 0):.1%}\n")
         
