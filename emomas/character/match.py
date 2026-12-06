@@ -13,11 +13,7 @@ Each turn of side S:
   3. S's own Bayesian model picks S's emotion (context includes 1 and 2)
   4. S retrieves its own top-k notes for this moment
   5. one stateless call: system = character + notes, user = role template +
-     dialog so far + S's private evaluation line
-Optional private reflection, alone (budgets 0 = off): before the match each side
-writes an intention (prematch_reflect_tokens) that stays in its own prompts for
-the match; before each line it writes a short note (turn_reflect_tokens) used
-for that line only. Both are separate stateless calls and are never relayed.
+     dialog so far
 The verifier then scores the transcript (verifier_score): each side's m from a
 Bayesian estimate over ITS OWN lines, R = clip(O_i) * (1 - m); each side learns
 from its own R only.
@@ -26,7 +22,7 @@ from its own R only.
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 from llm import time_parse
 from llm.prompt_templates import PromptTemplates
@@ -148,69 +144,9 @@ def detect_emotion(chat, text: str, scenario_type: str) -> str:
     return word if word in EMOTIONS7 else "neutral"
 
 
-# ---------------------------------------------------------------- reflection
-# Private, alone, before engaging. Each is one stateless call (cache cleared like
-# every call) built only from that side's own state; the text goes into that
-# side's own prompt and is never relayed, never in the dialog, never scored.
-PREMATCH_INSTRUCTION = (
-    "Before this negotiation starts, take a moment alone to collect yourself. Nobody else will "
-    "ever see what you write here. In a few sentences, write your private intention for this "
-    "match: what you want, what you will not give up, how you want to come across, and what "
-    "you will watch for in the other side. Do not write a message to them and no OFFER line.")
-TURN_INSTRUCTION = (
-    "Before you speak, take a moment alone. Nobody else will ever see what you write here. "
-    "In a few sentences, write a private note to yourself: how you feel right now and why, "
-    "what you want from your next message, and how you will sound (tone, the kind of words). "
-    "Do not write the message itself and no OFFER or ACCEPT line.")
-_MOVE_LINE = re.compile(r"^\s*(offer|accept)\b.*$", re.I | re.M)
-REFLECT_DIALOG_LINES = 4
-
-
-def _clean(raw: str) -> str:
-    return _MOVE_LINE.sub("", raw or "").strip()
-
-
-def learned_summary(side: "Side") -> str:
-    """Plain words from this side's own learned state (emotion model counts, wins)."""
-    orch = side.model.orchestrator
-    succ = sum(float(v.sum()) for v in orch.context_success_counts.values())
-    fail = sum(float(v.sum()) for v in orch.context_failure_counts.values())
-    wins = side.character.wins()
-    if not succ and not fail and not wins:
-        return "You have no past negotiations to draw on yet."
-    last = f" Your last win: agreed at {wins[-1].get('agreed')} days as {wins[-1].get('role')}." if wins else ""
-    return (f"From your past negotiations: about {succ:.0f} remembered successes and {fail:.0f} "
-            f"failures across situations, {len(wins)} win(s) on record.{last}")
-
-
-def prematch_reflect(chat, me: "Side", scenario: Dict, summary: str, budget: int) -> Tuple[str, Dict, List]:
-    cfg = scenario["seller"] if me.role == "creditor" else scenario["buyer"]
-    notes = me.retriever.search(f"I am the {me.role}. {summary}. My target: {me.target:g} days. "
-                                f"Preparing before the negotiation starts.", me.k)
-    system = me.character.system_message(notes, me.role)
-    user = (f"You are the {me.role} in this negotiation: {summary}.\n"
-            f"Your own goal: {me.target:g} days ({'fewer' if me.direction == 'lower_is_better' else 'more'} "
-            f"is better for you); your workable range is {cfg.get('min_price', '?')}-{cfg.get('max_price', '?')} days.\n"
-            f"Your emotional state now: neutral, nothing has happened yet.\n"
-            f"{learned_summary(me)}\n\n{PREMATCH_INSTRUCTION}")
-    raw, info = chat.complete(system, user, temperature=0.7, max_tokens=budget)
-    return _clean(raw), info, notes
-
-
-def turn_reflect(chat, me: "Side", system: str, emo: Dict, evaluation: str, recent: str,
-                 intention: Optional[str], budget: int) -> Tuple[str, Dict]:
-    user = (f"You are the {me.role}. Your emotion now: {emo['emotion_name']}. {emo.get('emotion_text', '')}\n\n"
-            + (f"Your private intention for this match: {intention}\n\n" if intention else "")
-            + f"The last lines:\n{recent or 'Nothing has been said yet; you speak first.'}\n\n"
-            f"{evaluation}\n\n{TURN_INSTRUCTION}")
-    raw, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7), max_tokens=budget)
-    return _clean(raw), info
-
-
 def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str,
                scenario_type: str = "debt", max_turns: int = 8,
-               on_turn: Optional[Callable[[Dict], None]] = None,
-               prematch_reflect_tokens: int = 0, turn_reflect_tokens: int = 0) -> Dict:
+               on_turn: Optional[Callable[[Dict], None]] = None) -> Dict:
     creditor.start("creditor", float(scenario["seller"]["target_price"]), "lower_is_better")
     debtor.start("debtor", float(scenario["buyer"]["target_price"]), "higher_is_better")
     meta = scenario.get("metadata", {})
@@ -220,16 +156,8 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
     moves: Dict[str, int] = {}
     agreed = None
     t0 = time.time()
-    # 0. optional pre-match reflection, each side alone (never relayed)
-    prematch: Dict[str, Dict] = {}
-    if prematch_reflect_tokens > 0:
-        for s in (creditor, debtor):
-            text, info, pnotes = prematch_reflect(chat, s, scenario, summary, prematch_reflect_tokens)
-            prematch[s.role] = {"node": s.node_id, "character": s.character.character_id, "text": text,
-                                "notes": [n.title for n in pnotes], "cache": info}
 
     for turn in range(1, max_turns + 1):
-        t_turn = time.time()
         me, other = (creditor, debtor) if turn % 2 == 1 else (debtor, creditor)
         opp = history[-1] if history else None
         my_prev = _last_offer(history, me.role)
@@ -274,23 +202,8 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
         # 5b. private evaluation line, from this side's own state only (never relayed)
         evaluation = evaluation_line(read, pressure, me.role, my_prev, their_last,
                                      me.target, me.direction)
+        user += "\n\n" + evaluation + OFFER_INSTRUCTION
         system = me.character.system_message(notes, me.role)
-        intention = (prematch.get(me.role) or {}).get("text")
-        # 5c. optional per-turn reflection, alone, before engaging (never relayed)
-        reflection, reflect_info = None, None
-        if turn_reflect_tokens > 0:
-            recent = PromptTemplates.dialog_history(
-                [("seller" if h["role"] == "creditor" else "buyer", relay_text(h))
-                 for h in history[-REFLECT_DIALOG_LINES:]], max_chars=RELAY_PROSE_CHARS + 60)
-            reflection, reflect_info = turn_reflect(chat, me, system, emo, evaluation, recent,
-                                                    intention, turn_reflect_tokens)
-        user += "\n\n" + evaluation
-        if intention:
-            user += "\n\nYour private intention for this match (only you see this): " + intention
-        if reflection:
-            user += ("\n\nYour private note to yourself, written a moment ago (only you see this; "
-                     "let it shape how you sound): " + reflection)
-        user += OFFER_INSTRUCTION
         raw, info = chat.complete(system, user, temperature=emo.get("temperature", 0.7),
                                   max_tokens=200)
         text, move, offer = parse_move(raw)
@@ -313,8 +226,6 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
                  "temperature": round(float(emo.get("temperature", 0.7)), 3),
                  "opp_emotion": read["label"], "opp_read": read,
                  "opp_manip_read": pressure, "evaluation": evaluation,
-                 "reflection": reflection, "reflect_cache": reflect_info,
-                 "seconds": round(time.time() - t_turn, 2),
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
                  "system_chars": len(system), "cache": info}
         history.append(entry)
@@ -329,8 +240,7 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
               "cast": {s.role: creditor.character.owner() if s is creditor else debtor.character.owner()
                        for s in (creditor, debtor)},
               "agreement": agreed is not None, "agreed": agreed, "turns": len(history),
-              "moves": moves, "prematch_reflection": prematch,
-              "reflect_budgets": {"prematch": prematch_reflect_tokens, "turn": turn_reflect_tokens},
+              "moves": moves,
               "seconds": round(time.time() - t0, 1), "transcript": history}
     result["scores"] = verifier_score(result, creditor, debtor)
     for side in (creditor, debtor):
@@ -388,12 +298,6 @@ def trace_markdown(result: Dict) -> str:
            f"{name['creditor']} (creditor) vs {name['debtor']} (debtor), scenario {result.get('scenario_id')}. "
            f"Ended: {'agreed at %g days' % result['agreed'] if result['agreement'] else 'no agreement'} "
            f"after {result['turns']} turns.", ""]
-    for role in ("creditor", "debtor"):
-        pm = (result.get("prematch_reflection") or {}).get(role)
-        if pm and pm.get("text"):
-            out.append(f"- **{name[role]} collected itself before the match:** \"{pm['text'].replace(chr(10), ' ')}\"")
-    if result.get("prematch_reflection"):
-        out.append("")
     for t in result["transcript"]:
         me = name[t["role"]]
         other = name["debtor" if t["role"] == "creditor" else "creditor"]
@@ -413,9 +317,6 @@ def trace_markdown(result: Dict) -> str:
         out.append(f"- **t{t['turn']} {me}** felt **{t.get('emotion_name', t['emotion'])}** "
                    f"(conf {t.get('emotion_confidence', 0):.2f}, via {agents}, temp {t.get('temperature')}) · "
                    f"{read} · pressure {t.get('opp_manip_read')} · said: \"{said}\" [{offer}]")
-        if t.get("reflection"):
-            thought = t["reflection"].replace("\n", " ")
-            out.append(f"  - {me} collected itself: \"{thought[:240]}{'...' if len(thought) > 240 else ''}\"")
     out.append("")
     for role in ("creditor", "debtor"):
         sc = result.get("scores", {}).get(role)
