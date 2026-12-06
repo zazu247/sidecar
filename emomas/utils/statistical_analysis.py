@@ -256,13 +256,15 @@ def extract_results_from_negotiations(all_negotiations: List[Dict[str, Any]],
         if is_success:
             final_days = negotiation.get('collection_days')
             if final_days and final_days > 0:
-                # Get target from corresponding scenario
-                scenario_idx = i % len(scenarios) if scenarios else 0
-                target_days = float(scenarios[scenario_idx]['seller']['target_price']) if scenarios else 30.0
-                
-                # Calculate collection rate as target/actual (higher is better)
-                collection_rate = min(1.0, target_days / final_days)
-                collection_rates.append(collection_rate)
+                # The negotiation's own target, else its scenario's; never a 30-day default
+                from llm import time_parse
+                target_days = negotiation.get('creditor_target_days')
+                if target_days is None and scenarios:
+                    target_days = float(scenarios[i % len(scenarios)]['seller']['target_price'])
+                # outcome_ratio gives 0.0 for a missing target (keeps the lists aligned)
+                collection_rates.append(time_parse.outcome_ratio(
+                    None if target_days is None else float(target_days), final_days,
+                    negotiation.get('utility_direction', 'lower_is_better')))
             else:
                 collection_rates.append(0.0)  # Failed to get payment details
         else:

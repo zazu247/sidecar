@@ -11,6 +11,7 @@ import json
 from datetime import datetime
 import os
 from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from llm import time_parse
 
 # Seven emotions for selection
 EMOTIONS = ['happy', 'surprising', 'angry', 'sad', 'disgust', 'fear', 'neutral']
@@ -199,10 +200,9 @@ def run_prompt_based_experiment(
         # Calculate collection rates for successful negotiations
         collection_rates = []
         for r in successful:
-            target_days = r.get('creditor_target_days', 30)
-            actual_days = r.get('collection_days', target_days)
-            if target_days > 0:
-                collection_rate = min(1.0, target_days / actual_days)  # Higher is better
+            # the row's own target and direction; no 30-day default (time_parse.result_ratio)
+            collection_rate = time_parse.result_ratio(r)
+            if collection_rate is not None:
                 collection_rates.append(collection_rate)
         
         avg_collection_rate = np.mean(collection_rates) if collection_rates else 0.0

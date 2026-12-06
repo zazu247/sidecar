@@ -5,6 +5,7 @@ Includes Nash Equilibrium, Minimax, and Strategic Dominance approaches
 
 import numpy as np
 import itertools
+from llm import time_parse
 from typing import Dict, List, Any, Optional, Tuple
 from models.base_model import BaseEmotionModel
 import json
@@ -796,7 +797,7 @@ def run_gametheory_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -809,9 +810,10 @@ def run_gametheory_experiment(
     
     for i, negotiation in enumerate(all_negotiations):
         if negotiation.get('final_state') == 'accept' and negotiation.get('collection_days'):
-            target = target_days_list[i]
-            actual = negotiation['collection_days']
-            rate = target / actual if actual > 0 else 0
+            # the result's own target and direction (freelance_rate is higher_is_better)
+            rate = time_parse.result_ratio(negotiation)
+            if rate is None:
+                rate = time_parse.outcome_ratio(target_days_list[i], negotiation['collection_days'])
             collection_rates.append(rate)
     
     # Enhance results with comprehensive statistical analysis
@@ -934,7 +936,7 @@ def run_minimax_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -947,9 +949,10 @@ def run_minimax_experiment(
     
     for i, negotiation in enumerate(all_negotiations):
         if negotiation.get('final_state') == 'accept' and negotiation.get('collection_days'):
-            target = target_days_list[i]
-            actual = negotiation['collection_days']
-            rate = target / actual if actual > 0 else 0
+            # the result's own target and direction (freelance_rate is higher_is_better)
+            rate = time_parse.result_ratio(negotiation)
+            if rate is None:
+                rate = time_parse.outcome_ratio(target_days_list[i], negotiation['collection_days'])
             collection_rates.append(rate)
     
     # Enhance results with comprehensive statistical analysis
@@ -1065,7 +1068,7 @@ def run_strategic_dominance_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -1078,9 +1081,10 @@ def run_strategic_dominance_experiment(
     
     for i, negotiation in enumerate(all_negotiations):
         if negotiation.get('final_state') == 'accept' and negotiation.get('collection_days'):
-            target = target_days_list[i]
-            actual = negotiation['collection_days']
-            rate = target / actual if actual > 0 else 0
+            # the result's own target and direction (freelance_rate is higher_is_better)
+            rate = time_parse.result_ratio(negotiation)
+            if rate is None:
+                rate = time_parse.outcome_ratio(target_days_list[i], negotiation['collection_days'])
             collection_rates.append(rate)
     
     # Enhance results with comprehensive statistical analysis

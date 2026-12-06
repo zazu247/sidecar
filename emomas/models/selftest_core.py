@@ -286,6 +286,23 @@ def t_everyday_domains():
     print("  everyday domains: preprocess, detect, prompts, units, direction, parsing  OK")
 
 
+def t_summary_targets():
+    """Summaries use the result's real target; no 30-day default."""
+    from utils.statistical_analysis import extract_results_from_negotiations
+    check(tp.result_target({}) is None and tp.result_ratio({"collection_days": 20}) is None,
+          "no target -> None, not 30")
+    check(tp.result_target({"creditor_target_days": 45}) == 45.0, "real target kept")
+    r = {"creditor_target_days": 50.0, "collection_days": 40.0, "utility_direction": "higher_is_better"}
+    check(tp.result_ratio(r) == 0.8, "freelance summary ratio uses direction")
+    check(tp.result_ratio({"creditor_target_days": 7.0, "collection_days": 14.0}) == 0.5, "days ratio")
+    _, rates, _ = extract_results_from_negotiations(
+        [{"final_state": "accept", "collection_days": 40.0, "creditor_target_days": 50.0,
+          "utility_direction": "higher_is_better"},
+         {"final_state": "accept", "collection_days": 60.0}], scenarios=[])
+    check(rates == [0.8, 0.0], f"stats: own target/direction, missing target -> 0 not 30-day ({rates})")
+    print("  summaries: real target or none (no 30-day default), direction-aware  OK")
+
+
 def main():
     print(f"EmoMAS core selftest{' (langgraph/langchain stubbed)' if STUBBED else ''}")
     t_units_and_parsing()
@@ -296,6 +313,7 @@ def main():
     t_bayesian_end_to_end()
     t_qlearning_baseline()
     t_everyday_domains()
+    t_summary_targets()
     print("CORE OK: units, agreement, 392-state Q-learning, crisis, clamp, targeted reliability.")
     return 0
 

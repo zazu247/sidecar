@@ -103,5 +103,5 @@ The design is in `proposals/reward_channel/DESIGN.md`, and CLAUDE.md ยง3.6 and ย
 - A frame is rejected for a bad MAC, the wrong node, a stale timestamp or a replayed nonce.
 - The ring listener now binds only to its upstream in-link.
 - Tests: `verifier/selftest.py` and `ring/selftest.py`, plus a static check in `check_isolation.py` and the runtime proof in `phase5_verify.py`.
-- **`run_*` reporting code** still shows `creditor_target_days` with a default of 30 in its summaries. This doesn't change what the models learn, because every result carries the real target.
+- **`run_*` reporting code: fixed.** Summaries no longer default `creditor_target_days` to 30. They use the result's own target and utility direction (`time_parse.result_target` / `result_ratio`), and show `None` when a result has no target.
 - **Results change.** The fixes to units, the CSVs and learning alter Table 1-style numbers, so re-run the experiments before comparing with the paper.

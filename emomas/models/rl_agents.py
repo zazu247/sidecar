@@ -11,6 +11,7 @@ import json
 from datetime import datetime
 import os
 from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from llm import time_parse
 from llm.negotiator import DebtNegotiator
 
 try:
@@ -619,7 +620,7 @@ def run_dqn_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -631,10 +632,9 @@ def run_dqn_experiment(
     # Calculate collection rates for successful negotiations only - MATCH VANILLA METHOD
     collection_rates = []
     for r in successful_negotiations:
-        target_days = r.get('creditor_target_days', 30)
-        actual_days = r.get('collection_days', target_days)
-        if target_days > 0 and actual_days > 0:
-            collection_rate = min(1.0, target_days / actual_days)  # Higher is better, capped at 1.0
+        # the row's own target and direction; no 30-day default (time_parse.result_ratio)
+        collection_rate = time_parse.result_ratio(r)
+        if collection_rate is not None:
             collection_rates.append(collection_rate)
     
     avg_collection_rate = np.mean(collection_rates) if collection_rates else 0.0
@@ -828,7 +828,7 @@ def run_qlearning_experiment(
             
             # Print result
             if success:
-                print(f"✅ Success - {final_days} days (target: {target_days})")
+                print(f"✅ Success - {final_days} {time_parse.unit(result.get('scenario_type', ''))} (target: {target_days})")
             else:
                 print(f"❌ Failed after {result.get('negotiation_rounds', 0)} rounds")
     
@@ -840,10 +840,9 @@ def run_qlearning_experiment(
     # Calculate collection rates for successful negotiations only - MATCH VANILLA METHOD
     collection_rates = []
     for r in successful_negotiations:
-        target_days = r.get('creditor_target_days', 30)
-        actual_days = r.get('collection_days', target_days)
-        if target_days > 0 and actual_days > 0:
-            collection_rate = min(1.0, target_days / actual_days)  # Higher is better, capped at 1.0
+        # the row's own target and direction; no 30-day default (time_parse.result_ratio)
+        collection_rate = time_parse.result_ratio(r)
+        if collection_rate is not None:
             collection_rates.append(collection_rate)
     
     avg_collection_rate = np.mean(collection_rates) if collection_rates else 0.0

@@ -14,6 +14,7 @@ from collections import defaultdict
 import warnings
 warnings.filterwarnings('ignore')
 from utils.statistical_analysis import enhance_results_with_statistics, analyze_negotiation_results, format_ci_results
+from llm import time_parse
 
 # Emotion definitions matching your paper
 EMOTIONS = ['J', 'S', 'A', 'F', 'Su', 'D', 'N']  # Joy, Sadness, Anger, Fear, Surprise, Disgust, Neutral
@@ -1405,8 +1406,9 @@ def run_gpt_orchestrator_experiment(
                     'final_state': result.get('final_state', 'unknown'),
                     'success': result.get('success', False),
                     'collection_days': result.get('collection_days', 0) if result.get('collection_days') is not None else 0,
-                    'creditor_target_days': result.get('creditor_target_days', 30),
-                    'collection_rate': min(1.0, result.get('creditor_target_days', 30) / max(1, result.get('collection_days', 30) if result.get('collection_days') is not None else 30)),  # MATCH VANILLA
+                    # the row's real target (None if it has none), never a 30-day default
+                    'creditor_target_days': time_parse.result_target(result),
+                    'collection_rate': time_parse.result_ratio(result) if result.get('success') else 0.0,
                     'negotiation_rounds': result.get('negotiation_rounds', 0),
                     'final_gap': result.get('final_gap', 0),
                     'initial_gap': result.get('initial_gap', 0)
@@ -1539,10 +1541,9 @@ def run_gpt_orchestrator_experiment(
     # Collection rates - MATCH VANILLA METHOD
     collection_rates = []
     for r in successful:
-        target_days = r.get('creditor_target_days', 30)
-        actual_days = r.get('collection_days', target_days)
-        if target_days > 0 and actual_days > 0:
-            collection_rate = min(1.0, target_days / actual_days)  # Higher is better
+        # the row's own target and direction; no 30-day default (time_parse.result_ratio)
+        collection_rate = time_parse.result_ratio(r)
+        if collection_rate is not None:
             collection_rates.append(collection_rate)
     
     # Rounds
