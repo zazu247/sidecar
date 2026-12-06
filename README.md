@@ -44,7 +44,7 @@ The full design, isolation rules and build phases are in
 
 | Path | What it is |
 |---|---|
-| `emomas/` | EmoMAS core (orchestrator, game-theory / RL / coherence agents, LLM negotiators) plus the sidecar additions: `character/` (character matches), `dataset/` (per-pod evolving dataset and harvester), `ring/` (vector-ring daemon), `reward_channel.py` |
+| `emomas/` | EmoMAS core (orchestrator, game-theory / RL / coherence agents, LLM negotiators) plus the sidecar additions: `character/` (character matches), `dataset/` (per-pod evolving dataset and harvester), `ring/` (vector-ring daemon), `encoders/` (semantic and affect encoders for ring vectors), `memory/` (per-pod decaying memory), `reward_channel.py` |
 | `verifier/` | Objective verifier: per-node queues, manipulation-discounted reward, signed reward dispatch |
 | `characters/` | Character library and template ([README](characters/README.md)) |
 | `experiments/` | Preset-driven experiment runner config ([README](experiments/README.md)); results stay local |
