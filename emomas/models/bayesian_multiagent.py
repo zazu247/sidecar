@@ -4,6 +4,7 @@ Combines Game Theory, Online RL, and Emotional Coherence agents
 using Bayesian probability to optimize emotional state transitions in negotiations
 """
 
+import math
 import numpy as np
 from typing import Dict, List, Any, Tuple, Optional
 from dataclasses import dataclass
@@ -14,9 +15,31 @@ from collections import defaultdict
 import warnings
 from utils.statistical_analysis import enhance_results_with_statistics, format_ci_results
 from models import q_state
+from models import coherence_distiller
 from llm.vllm_client import clamp_temperature
 from llm import time_parse
 warnings.filterwarnings('ignore')
+
+# Maps each specialist AgentPrediction.agent_name to the short key the
+# calibrated proper-scoring weights use (coherence_distiller._SPECIALISTS).
+_AGENT_TO_SPECIALIST = {
+    'GameTheory': 'gt',
+    'OnlineRL': 'rl',
+    'EmotionalCoherence': 'coherence',
+}
+
+
+def _prediction_distribution(target_emotion: str, confidence: float) -> np.ndarray:
+    """A bounded 7-way distribution standing in for a specialist's belief: the
+    recommended emotion gets its (clipped) confidence, the rest share the
+    remainder uniformly. Used only by the calibrated scorer, so the default
+    (agreement-based) path is unaffected."""
+    p = np.full(N_EMOTIONS, 0.0, dtype=float)
+    conf = float(np.clip(confidence, 1e-3, 1.0 - 1e-3))
+    idx = EMOTION_TO_IDX.get(target_emotion, EMOTION_TO_IDX['N'])
+    p[:] = (1.0 - conf) / (N_EMOTIONS - 1)
+    p[idx] = conf
+    return p
 
 # Emotion definitions matching your paper
 EMOTIONS = ['J', 'S', 'A', 'F', 'Su', 'D', 'N']  # Joy, Sadness, Anger, Fear, Surprise, Disgust, Neutral
@@ -321,7 +344,13 @@ class EmotionalCoherenceAgent:
         # Track historical transitions for learning
         self.transition_history = []
         self.successful_transitions = []
-    
+
+        # Last 7x3 coherence matrix (plausibility, appropriateness,
+        # strategic_value per emotion, in EMOTIONS order) produced from a real
+        # LLM assessment. Consumed by the CPU coherence distiller as a teacher
+        # label. None until the first non-fallback assessment.
+        self.last_matrix_7x3: Optional[np.ndarray] = None
+
     def _create_coherence_prompt(self, context: TransitionContext) -> str:
         """Create LLM prompt for assessing emotional transition plausibility"""
         
@@ -447,7 +476,18 @@ Return JSON array with 7 items - one for each emotion."""
                             'appropriateness': assessment['appropriateness'],
                             'strategic_value': assessment['strategic_value']
                         }
-                
+
+                # Snapshot the 7x3 numeric matrix (emotions in EMOTIONS order)
+                # as a teacher label for the CPU coherence distiller. Free-text
+                # rationale is dropped. Only set on a real (non-fallback) parse.
+                if len(emotion_scores) == N_EMOTIONS:
+                    self.last_matrix_7x3 = np.array(
+                        [[emotion_scores[e]['plausibility'],
+                          emotion_scores[e]['appropriateness'],
+                          emotion_scores[e]['strategic_value']] for e in EMOTIONS],
+                        dtype=float,
+                    )
+
                 print("        🤔 EmotionalCoherence LLM analysis complete")
                 
             except Exception as e:
@@ -686,32 +726,46 @@ class BayesianTransitionOrchestrator:
         print(f"  📝 Learning event recorded (success={success})")
     
     def combine_transition_predictions(self, predictions: List[AgentPrediction],
-                                context: TransitionContext) -> Dict[str, Any]:
+                                context: TransitionContext,
+                                specialist_weights: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         """
-        SUM of (reliability × confidence) for each emotion
+        SUM of (reliability × confidence) for each emotion.
+
+        When ``specialist_weights`` is given (calibrated-scoring mode only, see
+        BayesianTransitionModel.calibrated), each specialist's contribution is
+        additionally scaled by its outcome-calibrated global weight, so a
+        specialist that has been scoring well on real next-turn progress carries
+        more of the vote. Omitted (the default) leaves the paper's math exactly
+        as published.
         """
         context_key = self._context_to_key(context)
-        
+
         # Track scores for each emotion
         emotion_scores = defaultdict(float)
-        
+
         for prediction in predictions:
             agent_name = prediction.agent_name
             target_emotion = prediction.target_emotion
             agent_confidence = prediction.confidence
-            
+
             # Get agent reliability for this context
             reliability_key = (agent_name, context_key)
             reliability_dist = self.agent_reliability[reliability_key]
             reliability_probs = reliability_dist / reliability_dist.sum()
-            
+
             # Get reliability for this specific emotion
             emotion_idx = EMOTION_TO_IDX[target_emotion]
             emotion_reliability = reliability_probs[emotion_idx]
-            
+
             # Score = reliability × confidence
             score = emotion_reliability * agent_confidence
-            
+
+            # Calibrated mode: scale by the specialist's global proper-scoring weight.
+            if specialist_weights is not None:
+                key = _AGENT_TO_SPECIALIST.get(agent_name)
+                if key is not None:
+                    score *= float(specialist_weights.get(key, 1.0 / len(specialist_weights)))
+
             # Add to emotion's total score
             emotion_scores[target_emotion] += score
         
@@ -822,7 +876,8 @@ class BayesianTransitionModel:
     Combines three specialized agents to optimize emotional state changes
     """
     
-    def __init__(self, exploration_rate: float = 0.2, agent_exploration_rate: float = 0.1):
+    def __init__(self, exploration_rate: float = 0.2, agent_exploration_rate: float = 0.1,
+                 calibrated_scoring: Optional[bool] = None):
         # Initialize specialized agents (HMM removed)
         self.game_theory_agent = TransitionGameTheoryAgent(exploration_rate=agent_exploration_rate)
         self.online_rl_agent = OnlineRLTransitionModel(exploration_rate=0.2)  # 392-state Q-learning
@@ -830,6 +885,18 @@ class BayesianTransitionModel:
 
         # Initialize Bayesian orchestrator
         self.orchestrator = BayesianTransitionOrchestrator(exploration_rate)
+
+        # Outcome-calibrated proper scoring + CPU coherence distiller. OFF by
+        # default (CLAUDE.md §2: do not change the paper's framing); flip on via
+        # the constructor arg or EMOMAS_CALIBRATED_SCORING=1. When off, `scorer`
+        # is None and every code path below is the published one.
+        self.calibrated = coherence_distiller.calibration_enabled(calibrated_scoring)
+        self.scorer = coherence_distiller.CalibratedScorer() if self.calibrated else None
+        # Per-turn (specialist_probs, chosen_idx) records for micro/macro scoring,
+        # and the previous turn's record whose outcome we learn once the next
+        # turn reveals the gap movement.
+        self._calib_trajectory: List[Dict[str, Any]] = []
+        self._prev_calib: Optional[Dict[str, Any]] = None
 
         # State tracking
         self.current_emotion = 'N'  # Start with Neutral
@@ -859,6 +926,8 @@ class BayesianTransitionModel:
         self.turns = []
         self.debtor_seen = []
         self.gap_seen = []
+        self._calib_trajectory = []
+        self._prev_calib = None
 
     def _learn_from_trajectory(self, turns: List[Dict[str, Any]], success: bool,
                                negotiation_rounds: int, collection_rate: float) -> None:
@@ -902,6 +971,111 @@ class BayesianTransitionModel:
             visits=visits
         )
 
+    def _apply_calibration(self, predictions: List[AgentPrediction],
+                           context: TransitionContext) -> Dict[str, float]:
+        """Calibrated-scoring hook (opt-in). Returns the current global
+        specialist weights to scale the combination by, and along the way:
+
+        1. settles the *previous* turn's micro proper-scoring update now that
+           this turn reveals whether the gap closed (progress) or stalled;
+        2. feeds the coherence model's latest 7x3 matrix to the CPU student as
+           a teacher label;
+        3. on a quiet, confident tick lets the distilled student stand in for
+           the coherence specialist (entropy-gated), instead of a stale/fallback
+           coherence vote.
+        """
+        scorer = self.scorer
+        gaps = self.gap_seen
+        # Gap velocity: lower gap is better, so a drop is progress.
+        gap = float(gaps[-1]) if gaps else 0.0
+        prev_gap = float(gaps[-2]) if len(gaps) >= 2 else gap
+        dg = gap - prev_gap
+        delta_norm = abs(dg)
+
+        # 1. Settle the previous turn's micro-update against observed progress.
+        if self._prev_calib is not None:
+            if dg < 0:
+                progress_sign = 1          # gap closed
+            elif dg > 0:
+                progress_sign = -1         # gap widened / stalled
+            else:
+                progress_sign = 0
+            scorer.micro_update(self._prev_calib['specialist_probs'],
+                                self._prev_calib['chosen_idx'], progress_sign)
+
+        # Build the CPU feature vector from primitives already in RAM.
+        x_vec = coherence_distiller.build_feature_vector(
+            current_emotion=context.current_emotion,
+            debtor_emotion=context.debtor_emotion,
+            phase=context.negotiation_phase,
+            round_number=context.round_number,
+            gap=gap,
+            gap_velocity=dg,
+            delta_norm=delta_norm,
+            stall_count=self._consecutive_stalls(),
+            stall_flag=dg >= 0 and len(gaps) >= 2,
+            emotion_history=self.emotion_history,
+        )
+
+        # 2. Record the coherence teacher label (only when a real matrix exists).
+        matrix = getattr(self.coherence_agent, 'last_matrix_7x3', None)
+        if matrix is not None:
+            scorer.student.record_teacher(x_vec, matrix)
+            self.coherence_agent.last_matrix_7x3 = None  # consume once
+
+        # 3. Entropy-gated routing: on a quiet, confident tick, replace the
+        #    coherence specialist's vote with the distilled student's.
+        phase_changed = (self._prev_calib is not None
+                         and self._prev_calib.get('phase') != context.negotiation_phase)
+        new_finding = (dg < 0)
+        escalate = scorer.should_escalate(
+            x_vec, delta_norm=delta_norm, eps=0.02,
+            phase_changed=phase_changed, new_finding=new_finding)
+        if not escalate and scorer.student.is_warm:
+            probs, entropy = scorer.student.predict(x_vec)
+            idx = int(np.argmax(probs))
+            for pred in predictions:
+                if pred.agent_name == 'EmotionalCoherence':
+                    pred.target_emotion = IDX_TO_EMOTION[idx]
+                    # Confidence as 1 - normalised entropy (bounded).
+                    max_ent = math.log(N_EMOTIONS)
+                    pred.confidence = float(max(0.1, 1.0 - entropy / max_ent))
+                    pred.reasoning = (f"CPU-distilled coherence (quiet tick, "
+                                      f"H={entropy:.2f}) -> {pred.target_emotion}")
+                    break
+
+        return dict(scorer.weights)
+
+    def _consecutive_stalls(self) -> int:
+        """Number of most-recent consecutive turns where the gap did not close
+        (non-decreasing gap). A negotiation-only analogue of a stall counter."""
+        gaps = [float(g) for g in self.gap_seen]
+        n = 0
+        for i in range(len(gaps) - 1, 0, -1):
+            if gaps[i] >= gaps[i - 1]:
+                n += 1
+            else:
+                break
+        return n
+
+    def _record_calibration_turn(self, predictions: List[AgentPrediction],
+                                 selected_emotion: str, context: TransitionContext) -> None:
+        """Snapshot this turn's specialist distributions for the next micro-update
+        and for the terminal macro Brier update."""
+        specialist_probs = {}
+        for pred in predictions:
+            key = _AGENT_TO_SPECIALIST.get(pred.agent_name)
+            if key is not None:
+                specialist_probs[key] = _prediction_distribution(pred.target_emotion, pred.confidence)
+        chosen_idx = EMOTION_TO_IDX.get(selected_emotion, EMOTION_TO_IDX['N'])
+        record = {
+            'specialist_probs': specialist_probs,
+            'chosen_idx': chosen_idx,
+            'phase': context.negotiation_phase,
+        }
+        self._prev_calib = record
+        self._calib_trajectory.append(record)
+
     def select_emotion(self, state: Dict[str, Any]) -> Dict[str, Any]:
         """Select next emotion with Bayesian-optimized transition"""
         if state.get('round') == 1 or self.negotiation_round == 0:
@@ -918,10 +1092,19 @@ class BayesianTransitionModel:
             self.coherence_agent.predict(context)
         ]
 
+        # --- Calibrated scoring + CPU coherence distiller (opt-in) ---------
+        specialist_weights = None
+        if self.calibrated and self.scorer is not None:
+            specialist_weights = self._apply_calibration(predictions, context)
+
         # Bayesian combination
-        bayesian_result = self.orchestrator.combine_transition_predictions(predictions, context)
+        bayesian_result = self.orchestrator.combine_transition_predictions(
+            predictions, context, specialist_weights=specialist_weights)
 
         selected_emotion = bayesian_result['selected_emotion']
+
+        if self.calibrated and self.scorer is not None:
+            self._record_calibration_turn(predictions, selected_emotion, context)
 
         # Update state
         previous_emotion = self.current_emotion
@@ -1148,6 +1331,20 @@ class BayesianTransitionModel:
 
         # 2. Orchestrator reliability
         self._learn_from_trajectory(turns, success, negotiation_rounds, collection_rate)
+
+        # 3. Calibrated scoring (opt-in): terminal discounted-Brier macro update
+        #    on the manipulation-discounted reward R_obj. Prefer the verifier's
+        #    reward when present (already R = clip(O_i)*(1-m)); else the
+        #    collection rate on a win, a small negative on a breakdown.
+        if self.calibrated and self.scorer is not None and self._calib_trajectory:
+            if negotiation_result.get('reward') is not None:
+                r_obj = float(negotiation_result['reward'])
+            elif success:
+                r_obj = float(collection_rate)
+            else:
+                r_obj = -0.3
+            self.scorer.macro_update(self._calib_trajectory, r_obj)
+
         self._start_episode()
 
     def get_stats(self) -> Dict[str, Any]:
