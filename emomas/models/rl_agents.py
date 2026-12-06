@@ -955,8 +955,8 @@ def run_qlearning_experiment(
         
         f.write("FAILURE BREAKDOWN:\n")
         for reason, count in failure_reasons.items():
-            if failed:
-                f.write(f"  {reason}: {count} ({count/len(failed)*100:.1f}%)\n")
+            if failed_negotiations:
+                f.write(f"  {reason}: {count} ({count/len(failed_negotiations)*100:.1f}%)\n")
             else:
                 f.write(f"  {reason}: {count} (0.0%)\n")
         
