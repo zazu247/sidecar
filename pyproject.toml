@@ -26,7 +26,7 @@ ignore = [
 # Entry points and self-tests put the component root on sys.path before
 # importing from it, so imports cannot all sit at the top of the module.
 "scripts/*.py" = ["E402"]
-"**/selftest*.py" = ["E402", "E702"]
+"**/selftest*.py" = ["E402", "E702", "B023"]  # spies call the loop-local original in the same iteration
 "emomas/experiments/*.py" = ["E402"]
 "proposals/**/*.py" = ["E402"]
 # Upstream EmoMAS research code (models/, llm/, utils/) is kept close to the
