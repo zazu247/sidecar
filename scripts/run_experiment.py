@@ -138,6 +138,18 @@ def validate(cfg: Dict[str, Any]) -> None:
             v = lrn.get(k, 0)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
                 errs.append(f"learning.{k} must be a number >= 0; got {v!r}")
+    h = cfg.get("hoah") or {}
+    if not isinstance(h, dict):
+        errs.append("hoah must be a mapping")
+    else:
+        if h.get("source", "hoah") not in ("hoah", "cards", "debt"):
+            errs.append(f"hoah.source must be hoah, cards or debt; got {h.get('source')!r}")
+        for k in ("strict", "skill_cards", "rows"):
+            if k in h and not isinstance(h[k], bool):
+                errs.append(f"hoah.{k} must be true or false; got {h[k]!r}")
+        mix = h.get("skill_mix")
+        if mix is not None and (isinstance(mix, bool) or not isinstance(mix, (int, float)) or not 0 <= mix <= 1):
+            errs.append(f"hoah.skill_mix must be between 0 and 1; got {mix!r}")
     if errs:
         raise RunError("invalid config:\n  - " + "\n  - ".join(errs))
 
@@ -248,6 +260,21 @@ def match_args(cfg: Dict[str, Any], seed_supported: bool) -> List[str]:
         args.append("--rebuild")
     if seed_supported and cfg["run"].get("seed") is not None:
         args += ["--seed", str(cfg["run"]["seed"])]
+    h = cfg.get("hoah") or {}
+    if h.get("source"):
+        args += ["--source", str(h["source"])]
+    if h.get("cmd"):
+        args += ["--hoah-cmd", str(h["cmd"])]
+    if h.get("query"):
+        args += ["--hoah-query", str(h["query"])]
+    if h.get("strict"):
+        args.append("--hoah-strict")
+    if h.get("skill_cards"):
+        args.append("--skill-cards")
+        if h.get("skill_mix") is not None:
+            args += ["--skill-mix", str(h["skill_mix"])]
+    if h.get("rows"):
+        args.append("--hoah-rows")
     return args
 
 
@@ -336,6 +363,8 @@ def collect(cfg: Dict[str, Any], run_id: str, preset: str, run_dir: str, new_fil
                 "match_index": res.get("match_index"),
                 "scenario": res.get("card"), "card": res.get("card"), "family": res.get("family"),
                 "tier": res.get("tier"), "agreement": res.get("agreement"), "agreed": res.get("agreed"),
+                "situation_via": (res.get("hoah") or {}).get("via", "library"),
+                "skill_kind": (res.get("hoah") or {}).get("kind"),
                 "walked_by": res.get("walked_by"),
                 **{f"{side}_{k}": (scores.get(side) or {}).get(k)
                    for side in ("opener", "responder") for k in ("character", "points", "utility", "reward")},

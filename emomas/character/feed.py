@@ -10,6 +10,8 @@ isolation rules (CLAUDE.md section 3).
 Event kinds written today:
 
     run_start     a match schedule or orchestrated task begins (carries the cast)
+    hoah          the situation HOAH supplied for the next match: its speech,
+                  the emotional query, and the skill card kind if one is played
     match_start   two characters sit down for one match
     turn          one character's turn: words, emotion, read of the other side,
                   private evaluation line
