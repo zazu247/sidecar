@@ -61,7 +61,7 @@ def write_new(path: str, text: str) -> None:
 
 def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenarios, chat, embedder,
                  theta, k: int, rebuild: bool, max_turns: int, out_dir: str, stamp: str,
-                 on_turn=None, quiet: bool = False, feed: Feed = None) -> list:
+                 on_turn=None, quiet: bool = False, feed: Feed = None, calibrated=None) -> list:
     """Play every match of the schedule; one JSON + one MD per match in out_dir.
     Returns one summary row per match, in play order.
 
@@ -76,7 +76,8 @@ def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenari
     for lap, cred, debt in schedule.matches(pairings, laps, swap_roles=swap):
         for node in (cred, debt):
             if node not in sides:
-                sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say)
+                sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say,
+                                        calibrated=calibrated)
         for sc in scenarios:
             idx += 1
             mid = match_id(stamp, idx, lap, cred, debt, cast, sc["id"])
@@ -126,7 +127,7 @@ def card_match_id(stamp: str, idx: int, rnd: int, op: str, rs: str, cast: dict, 
 def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, cards: dict, chat,
                       embedder, theta, k: int, rebuild: bool, out_dir: str, stamp: str,
                       draws_dir: str = DRAWS, force_card: str = "", max_turns=None,
-                      on_turn=None, quiet: bool = False, feed: Feed = None) -> list:
+                      on_turn=None, quiet: bool = False, feed: Feed = None, calibrated=None) -> list:
     """Situation-card matches. Each match draws the next card from the OPENER's
     own queue (cards/queues.yaml) and records the draw, so every match of every
     round, in this run and the next, meets a new situation. One JSON + one MD
@@ -140,7 +141,8 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
     for idx, (rnd, op, rs) in enumerate(schedule.matches(pairings, rounds, swap_roles=swap), 1):
         for node in (op, rs):
             if node not in sides:
-                sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say)
+                sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say,
+                                        calibrated=calibrated)
         if force_card:
             card = cards[force_card]
         else:
@@ -190,10 +192,13 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
 
 
 def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool, root: str = ROOT,
-              say=print) -> Side:
+              say=print, calibrated=None) -> Side:
     from models.bayesian_multiagent import BayesianTransitionModel
     ch = Character.for_slot(node, root, cid)
-    model = BayesianTransitionModel()
+    # calibrated=None keeps the env default (OFF); character matches pass True so
+    # each character's EmoMAS uses outcome-calibrated proper scoring + the CPU
+    # coherence distiller, and surfaces them per turn.
+    model = BayesianTransitionModel(calibrated_scoring=calibrated)
     loaded = ch.load_emotion_model(model)
     ret = Retriever.build(ch, embedder) if rebuild else Retriever.load(ch, embedder)
     say(f"[{node}] {ch.character_id} v{ch.version} ({ch.spec['status']}) index: {len(ret.notes)} chunks ({embedder.id}); "
@@ -232,6 +237,10 @@ def main(argv) -> int:
     ap.add_argument("--no-fallback", action="store_true", help="fail instead of using the hashing embedder")
     ap.add_argument("--no-feed", action="store_true",
                     help="do not write the live feed (experiments/live/feed.jsonl)")
+    ap.add_argument("--calibrated", action=argparse.BooleanOptionalAction, default=True,
+                    help="use outcome-calibrated proper scoring + CPU coherence distiller for each "
+                         "character's EmoMAS (default on for character matches; --no-calibrated for the "
+                         "paper's agreement-based weighting)")
     for s in SLOTS:
         ap.add_argument(f"--slot_{s[-1]}", metavar="CHARACTER_ID",
                         help=f"put this character in {s} for this run (default: slots.yaml)")
@@ -263,17 +272,17 @@ def main(argv) -> int:
     stamp = time.strftime("%Y%m%d_%H%M%S")
     feed = NullFeed(stamp) if a.no_feed else Feed(stamp)
     feed.emit("run_start", source="character_match", cast=cast,
-              pairs=[list(p) for p in pairings], laps=a.rounds)
+              pairs=[list(p) for p in pairings], laps=a.rounds, calibrated=a.calibrated)
     try:
         if a.source == "cards":
             summary = run_card_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, cards,
                                         chat, embedder, theta, a.k, a.rebuild, OUT, stamp,
                                         force_card=a.card, max_turns=a.max_turns,
-                                        on_turn=print_turn, feed=feed)
+                                        on_turn=print_turn, feed=feed, calibrated=a.calibrated)
         else:
             summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
                                    chat, embedder, theta, a.k, a.rebuild, a.max_turns or 8, OUT, stamp,
-                                   on_turn=print_turn, feed=feed)
+                                   on_turn=print_turn, feed=feed, calibrated=a.calibrated)
     finally:
         feed.emit("run_end", source="character_match")
     print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,

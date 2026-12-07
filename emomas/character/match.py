@@ -30,6 +30,7 @@ from llm.prompt_templates import PromptTemplates
 from .character import Character
 from .manipulation import ManipulationEstimator, score_lines
 from .perception import evaluation_line, read_counterpart
+from .speech import speech_card
 
 EMOTIONS7 = ("happy", "surprising", "angry", "sad", "disgust", "fear", "neutral")
 OPP_MANIP_WINDOW = 2       # counterpart lines averaged for the "manipulating now" flag
@@ -222,6 +223,8 @@ def play_match(scenario: Dict, creditor: Side, debtor: Side, chat, match_id: str
                  "move": move, "offer": offer,
                  "emotion": emo["emotion"], "emotion_name": emo["emotion_name"],
                  "emotion_confidence": round(float(emo.get("confidence", 0.0)), 3),
+                 "calibration": emo.get("calibration"),
+                 "speech_card": speech_card(text, emo),
                  "transition": emo.get("transition"),
                  "followed_agents": [a["agent"] for a in emo.get("agent_predictions", [])
                                      if a.get("target") == emo["emotion"]],
