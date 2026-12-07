@@ -48,10 +48,18 @@ class Part:
     instructions: str
     category: str
     fit: Dict[str, float] = field(default_factory=dict)
+    category_raw: Optional[str] = None   # the planner's own label when it was not in CATEGORIES
+
+    @property
+    def category_fallback(self) -> bool:
+        return self.category_raw is not None
 
     def as_dict(self) -> Dict:
-        return {"title": self.title, "instructions": self.instructions,
-                "category": self.category, "fit": self.fit}
+        d = {"title": self.title, "instructions": self.instructions,
+             "category": self.category, "fit": self.fit}
+        if self.category_fallback:
+            d.update(category_fallback=True, category_raw=self.category_raw)
+        return d
 
 
 def profile(character) -> str:
@@ -107,8 +115,11 @@ def parse_parts(raw: str, ids: Sequence[str]) -> List[Part]:
         if not title or not instructions:
             raise PlanError(f"part {i} needs a title and instructions")
         category = str(it.get("category") or "").strip().lower()
+        category_raw = None
         if category not in CATEGORIES:
-            category = "analysis"                  # unknown label: learn it under the default
+            # unknown label: learn it under the default, but mark the row so the
+            # skip_fallback switch can keep it out of the "analysis" posterior
+            category_raw, category = category[:40], "analysis"
         raw_fit = it.get("fit") if isinstance(it.get("fit"), dict) else {}
         fit = {}
         for cid in ids:
@@ -116,7 +127,7 @@ def parse_parts(raw: str, ids: Sequence[str]) -> List[Part]:
                 fit[cid] = min(1.0, max(0.0, float(raw_fit.get(cid, 0.5))))
             except (TypeError, ValueError):
                 fit[cid] = 0.5
-        parts.append(Part(title, instructions, category, fit))
+        parts.append(Part(title, instructions, category, fit, category_raw))
     return parts
 
 

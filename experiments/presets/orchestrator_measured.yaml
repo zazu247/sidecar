@@ -1,0 +1,15 @@
+# Inherits base.yaml. The orchestrator's measurement fixes from the PR 2 review,
+# all on (each is off by default; see emomas/orchestrator/config.py):
+#   python scripts/orchestrate.py --preset orchestrator_measured "..."
+# Cost per part rises from 4 model calls (2 answers, 2 judge) to 12: 3 answers
+# (with, without, A/A), 3 neutral rewrites, 4 judge calls, 2 blindness calls.
+run:
+  name: orchestrator_measured
+orchestrator:
+  normalise: true          # neutral rewrite of every answer before the judge sees it
+  blind_check: true        # can the judge still tell which answer had the persona?
+  aa_pairs: true           # one neutral-vs-neutral pair per part = measured noise
+  samples: 1               # answers per arm; 2+ averages out generation luck (cost x samples)
+  noise: measured          # posterior noise from the A/A pairs once there are 5
+  operator_rows: exclude   # rows measured with operator messages stay out of the posterior
+  skip_fallback: true      # rows whose planner category was unknown stay out too

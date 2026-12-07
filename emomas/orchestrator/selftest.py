@@ -13,6 +13,14 @@ call, and the RAG uses the hashing embedder. Checks:
      effects land in each character's own ledger (owner-stamped); a measured
      effect changes the next assignment; operator messages reach the with-emowrap
      call of that character only; a judge failure records no effect
+  6. measurement switches (PR 2 review): defaults change nothing; the neutral
+     rewrite reaches the judge instead of the raw answers; the blindness check
+     scores the judge's persona guesses; A/A pairs set the measured noise;
+     samples per arm weight a row; operator-message and fallback rows are
+     excluded or modelled separately; finish_reason, counts and UTC time land
+     in the ledger row; bad switch values are refused
+  7. inbox robustness: a half-written line is skipped, not fatal; a held
+     delivery lock makes a second run deliver nothing (no double delivery)
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 _EMOMAS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ROOT = os.path.dirname(_EMOMAS)
@@ -33,9 +42,12 @@ from character.embedder import FallbackEmbedder  # noqa: E402
 from character.feed import Feed  # noqa: E402
 from character.retriever import Retriever  # noqa: E402
 
-from orchestrator import Agent, EffectLedger, Orchestrator, OrchestratorError, posterior  # noqa: E402
-from orchestrator.effects import PRIOR_MEAN, PRIOR_VAR  # noqa: E402
-from orchestrator.judge import JUDGE_SYSTEM, JudgeError, judge_pair  # noqa: E402
+from orchestrator import (Agent, ConfigError, EffectLedger, MeasureConfig, Orchestrator,  # noqa: E402
+                          OrchestratorError, diagnostics, posterior)
+from orchestrator.effects import (MIN_AA_ROWS, NOISE_VAR, PRIOR_MEAN, PRIOR_VAR,  # noqa: E402
+                                  measured_noise_var)
+from orchestrator.judge import (BLIND_SYSTEM, JUDGE_SYSTEM, NORMALISE_SYSTEM, JudgeError,  # noqa: E402
+                                blindness_check, judge_pair)
 from orchestrator.orchestrator import MERGE_SYSTEM, NEUTRAL_SYSTEM  # noqa: E402
 from orchestrator.planner import Part, PlanError, assign, parse_parts, split_task  # noqa: E402
 
@@ -61,8 +73,10 @@ class ScriptedChat:
     """Answers by the kind of call; records (system, user) for every call."""
 
     def __init__(self, ids, plan=None, wrap_score=8.0, plain_score=5.0, judge_bias=0.0,
-                 judge_reply=None):
+                 judge_reply=None, finish="stop", blind_reply=None):
         self.ids = ids
+        self.finish, self.blind_reply = finish, blind_reply
+        self.plain_n = 0
         self.plan = plan or plan_json(ids)
         self.wrap_score, self.plain_score, self.judge_bias = wrap_score, plain_score, judge_bias
         self.judge_reply = judge_reply
@@ -86,12 +100,21 @@ class ScriptedChat:
             return json.dumps({"answer_1": s1, "answer_2": score(a2)}), {}
         if system == MERGE_SYSTEM:
             return "merged answer", {}
+        if system == NORMALISE_SYSTEM:             # neutral rewrite: the voice marker is gone
+            body = user.split("Answer:\n", 1)[1]
+            return "restated: " + body.replace(WRAP_MARK, "").strip(), {"finish_reason": "stop"}
+        if system == BLIND_SYSTEM:
+            if self.blind_reply is not None:
+                return self.blind_reply, {}
+            t1 = user.split("Text 1:\n", 1)[1].split("\n\nText 2:", 1)[0]
+            return json.dumps({"persona": 1 if WRAP_MARK in t1 else 2}), {}
         if user.startswith("Between cycles"):
             return "Understood.", {}
         part = user.split("Your part: ", 1)[1].split("\n", 1)[0]
         if system == NEUTRAL_SYSTEM:
-            return f"plain answer to {part}", {}
-        return f"{WRAP_MARK} answer to {part}", {}
+            self.plain_n += 1
+            return f"plain answer {self.plain_n} to {part}", {"finish_reason": "stop"}
+        return f"{WRAP_MARK} answer to {part}", {"finish_reason": self.finish}
 
 
 def _tmp_root():
@@ -317,12 +340,163 @@ def test_end_to_end():
        "failure learns nothing")
 
 
+# ---------------------------------------------------------------- 6
+def _ledger_rows(agents):
+    return {a.character_id: EffectLedger(a.character).records() for a in agents}
+
+
+def test_measurement_switches():
+    # config: defaults are PR 2's behaviour; bad values are refused
+    assert MeasureConfig() == MeasureConfig.from_dict(None) == MeasureConfig.from_dict({})
+    for bad in ({"samples": 0}, {"noise": "guess"}, {"operator_rows": "drop"}, {"normalise": "yes"},
+                {"nope": True}):
+        try:
+            MeasureConfig.from_dict(bad)
+            raise AssertionError(f"bad switch accepted: {bad}")
+        except ConfigError:
+            pass
+
+    # weighted posterior: one row of 2 samples == two rows of 1
+    assert posterior([0.3, 0.3]).var == posterior([0.3], weights=[2]).var
+    # measured noise: default until MIN_AA_ROWS, then the mean square, floored
+    assert measured_noise_var([{"aa_effect": 0.5}] * (MIN_AA_ROWS - 1)) == (NOISE_VAR, MIN_AA_ROWS - 1)
+    nv, n_aa = measured_noise_var([{"aa_effect": 0.3}, {"aa_effect": -0.3}] * 3)
+    assert abs(nv - 0.09) < 1e-12 and n_aa == 6
+    assert measured_noise_var([{"aa_effect": 0.0}] * 9)[0] > 0
+
+    # blindness check: a judge that always spots the persona scores 1.0; one that
+    # always says "1" scores 0.5 (right in one order only); unreadable -> None
+    ids = ["x", "y", "z"]
+    assert blindness_check(ScriptedChat(ids), f"{WRAP_MARK} a", "plain b") == 1.0
+    assert blindness_check(ScriptedChat(ids, blind_reply='{"persona": 1}'), "a", "b") == 0.5
+    assert blindness_check(ScriptedChat(ids, blind_reply="no idea"), "a", "b") is None
+
+    root = _tmp_root()
+    try:
+        agents = _agents(root)
+        ids = [a.character_id for a in agents]
+        target = agents[0]
+
+        # defaults: no extra calls, new bookkeeping fields present
+        chat = ScriptedChat(ids, finish="length")
+        inbox.post(target.character.mem_bank, "Be brief.")
+        res = Orchestrator(chat, agents, k=2, seed=0).run("Task one.", "d1")
+        assert chat.calls == 1 + 1 + 6 + 6 + 1, chat.calls    # reply, split, 6 answers, 6 judge, merge
+        assert not any(s in (NORMALISE_SYSTEM, BLIND_SYSTEM) for s, _ in chat.log)
+        for a in agents:
+            (row,) = EffectLedger(a.character).records()
+            assert row["operator_messages"] == (1 if a is target else 0)
+            assert row["notes"] == 2 and row["samples"] == 1 and row["category_fallback"] is False
+            assert row["finish_with"] == ["length"] and row["finish_without"] == ["stop"]
+            assert row["at"].endswith("Z") and "aa_effect" not in row and "blind_correct" not in row
+        assert all(p["finish_with"] == ["length"] for p in res["parts"])
+        assert res["diagnostics"]["truncated"] == {"with": 1.0, "without": 0.0}
+        assert res["diagnostics"]["operator_rows"] == 1
+
+        # all switches on
+        m = MeasureConfig(normalise=True, blind_check=True, aa_pairs=True, samples=2,
+                          noise="measured", operator_rows="exclude", skip_fallback=True)
+        chat = ScriptedChat(ids)
+        res = Orchestrator(chat, agents, k=0, seed=1, measure=m).run("Task two.", "d2")
+        judge_users = [u for s, u in chat.log if s == JUDGE_SYSTEM]
+        assert judge_users and all(WRAP_MARK not in u for u in judge_users), "raw voice reached the judge"
+        assert all("restated:" in u for u in judge_users)
+        # per part: 2+2 answers + 1 A/A, 5 rewrites, (2 pairs + 1 A/A) x 2 orders judge, 2 blind
+        per_part = 5 + 5 + 6 + 2
+        assert chat.calls == 1 + 3 * per_part + 1, chat.calls
+        for p in res["parts"]:
+            assert p["effect"] == 0.0, "normalised answers scored apart"   # voice gone -> same score
+            assert p["blind_correct"] == 0.5, "a judge that cannot see the voice should be at chance"
+            assert len(p["with_samples"]) == 2 and len(p["judged_with"]) == 2
+            assert p["aa_effect"] == 0.0
+        for rows in _ledger_rows(agents).values():
+            last = rows[-1]
+            assert last["samples"] == 2 and last["normalised"] is True and "aa_effect" in last
+        assert res["measure"]["noise"] == "measured"
+
+        # the blindness check without the rewrite: the judge always spots the voice
+        chat = ScriptedChat(ids)
+        res = Orchestrator(chat, agents, k=0, seed=2, measure=MeasureConfig(blind_check=True)).run("T", "d3")
+        assert all(p["blind_correct"] == 1.0 for p in res["parts"])
+        assert diagnostics(EffectLedger(a.character) for a in agents)["blindness"]["checks"] == 6
+
+        # operator rows: exclude / separate; fallback rows skipped
+        led = EffectLedger(agents[2].character)
+        for _ in range(6):
+            led.add({"category": "planning", "effect": 0.8, "operator_messages": 2})
+            led.add({"category": "planning", "effect": -0.2, "operator_messages": 0})
+            led.add({"category": "creative", "effect": 0.9, "category_fallback": True})
+        inc = led.posterior("planning")
+        exc = led.posterior("planning", MeasureConfig(operator_rows="exclude"))
+        sep_msg = led.posterior("planning", MeasureConfig(operator_rows="separate"), with_messages=True)
+        assert (inc.n, exc.n, sep_msg.n) == (12, 6, 6)
+        assert exc.mean < 0 < inc.mean < sep_msg.mean, (exc, inc, sep_msg)
+        assert led.posterior("creative", MeasureConfig(skip_fallback=True)).n == 0
+        assert led.posterior("creative").n == 6
+
+        # measured noise from A/A rows across ledgers changes the posterior width
+        for a in agents:
+            for v in (0.4, -0.4, 0.4, -0.4, 0.4):
+                EffectLedger(a.character).add({"category": "synthesis", "effect": None, "aa_effect": v})
+        orch = Orchestrator(ScriptedChat(ids), agents, k=0, measure=MeasureConfig(noise="measured"))
+        aa = [r["aa_effect"] for rows in _ledger_rows(agents).values() for r in rows
+              if r.get("aa_effect") is not None]
+        assert len(aa) == 18 and abs(orch.noise_var() - sum(x * x for x in aa) / 18) < 1e-12
+        fixed = Orchestrator(ScriptedChat(ids), agents, k=0)
+        assert fixed.noise_var() == NOISE_VAR
+        assert orch.posterior(ids[2], "planning").sd > fixed.posterior(ids[2], "planning").sd
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    ok("6 measurement switches: off = PR 2 behaviour with extra bookkeeping (message/note counts, "
+       "finish_reason, UTC); rewrite hides the voice from the judge; blindness check; A/A noise; "
+       "sample weighting; operator/fallback rows excluded or separate; bad values refused")
+
+
+# ---------------------------------------------------------------- 7
+def test_inbox_robustness():
+    root = _tmp_root()
+    try:
+        agents = _agents(root)
+        ch = agents[0].character
+        os.makedirs(ch.mem_bank, exist_ok=True)
+        first = inbox.post(ch.mem_bank, "First note.")
+        with open(os.path.join(ch.mem_bank, inbox.INBOX_FILE), "a", encoding="utf-8") as fh:
+            fh.write('{"id": "half", "at": "2026-12-0')        # a post still being written
+        assert [m.id for m in inbox.unread(ch.mem_bank)] == [first.id]
+        assert len(inbox.history(ch.mem_bank)) == 1
+
+        # another run holds the lock: this run delivers nothing and makes no call
+        lock = os.path.join(ch.mem_bank, inbox.LOCK_FILE)
+        with open(lock, "w") as fh:
+            fh.write("other run")
+        chat = ScriptedChat([a.character_id for a in agents])
+        assert inbox.deliver(ch, chat, "c1") == [] and chat.calls == 0
+        assert [m.id for m in inbox.unread(ch.mem_bank)] == [first.id]
+        # a stale lock (crashed run) is taken over
+        old = time.time() - inbox.LOCK_STALE_SECONDS - 5
+        os.utime(lock, (old, old))
+        assert inbox.deliver(ch, chat, "c2") == ["First note."] and chat.calls == 1
+        assert not os.path.exists(lock) and inbox.unread(ch.mem_bank) == []
+        # a half-written ledger row does not crash the reader either
+        led = EffectLedger(ch)
+        led.add({"category": "analysis", "effect": 0.1})
+        with open(led.path, "a", encoding="utf-8") as fh:
+            fh.write('{"owner": {"slot"')
+        assert len(led.records()) == 1
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    ok("7 inbox: a half-written line is skipped (message read whole next cycle); a held lock "
+       "blocks double delivery; a stale lock is taken over; a half-written ledger row is skipped")
+
+
 def main() -> int:
     test_posterior()
     test_planner()
     test_assign()
     test_judge()
     test_end_to_end()
+    test_measurement_switches()
+    test_inbox_robustness()
     print(f"\nALL {len(PASSED)} ORCHESTRATOR CHECKS PASSED")
     return 0
 

@@ -123,6 +123,7 @@ class StatelessChat:
             resp = _http("POST", f"{self.endpoint}/chat/completions", body, timeout=self.timeout)
             choice = (resp.get("choices") or [{}])[0]
             text = choice.get("message", {}).get("content") or ""
+            info["finish_reason"] = choice.get("finish_reason")   # "length" = cut off at max_tokens
             if choice.get("logprobs"):
                 info["logprobs"] = choice["logprobs"]
             if self.no_prompt_cache:

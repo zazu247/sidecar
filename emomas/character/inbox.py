@@ -18,7 +18,12 @@ character receives every unread message:
    "Message from your operator".
 
 Both files are append-only, so posting while a run is in progress is safe: a
-message posted mid-match waits for that character's next cycle. Operator
+message posted mid-match waits for that character's next cycle. A reader skips
+a line it cannot parse (the half-written last line of a post still in
+progress, e.g. while OneDrive syncs the folder); that message is read whole at
+the next cycle. Delivery holds a short lock file in the character's folder, so
+two runs at once (a match and the orchestrator) cannot deliver the same
+message twice: the second run delivers nothing this cycle. Operator
 messages are the human "Hints" channel of CLAUDE.md section 3.4, the one input
 that flows back into a pod.
 """
@@ -28,6 +33,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
@@ -36,6 +42,8 @@ INBOX_FILE = "inbox.jsonl"
 DELIVERED_FILE = "delivered.jsonl"
 MAX_MESSAGE_CHARS = 1000
 REPLY_MAX_TOKENS = 120
+LOCK_FILE = "inbox.lock"
+LOCK_STALE_SECONDS = 600   # a lock older than this is left over from a crashed run
 
 
 class InboxError(ValueError):
@@ -64,9 +72,43 @@ def _read_jsonl(path: str) -> List[Dict[str, Any]]:
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
-            if line:
-                rows.append(json.loads(line))
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue                   # half-written line: the writer has not finished it
+            if isinstance(row, dict) and "id" in row:
+                rows.append(row)
     return rows
+
+
+def _lock(mem_bank: str) -> bool:
+    """Take the delivery lock in ``mem_bank``; False if another run holds it."""
+    os.makedirs(mem_bank, exist_ok=True)
+    path = os.path.join(mem_bank, LOCK_FILE)
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) > LOCK_STALE_SECONDS:
+                    os.remove(path)        # stale: its run crashed mid-delivery
+                    continue
+            except OSError:
+                pass
+            return False
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(f"{os.getpid()} {_now()}\n")
+        return True
+    return False
+
+
+def _unlock(mem_bank: str) -> None:
+    try:
+        os.remove(os.path.join(mem_bank, LOCK_FILE))
+    except OSError:
+        pass
 
 
 def _append_jsonl(path: str, row: Dict[str, Any]) -> None:
@@ -116,9 +158,21 @@ def deliver(character, chat, cycle_id: str, feed=None) -> List[str]:
 
     The character replies once (stateless call), the delivery is recorded, and
     the message texts are returned for that cycle's system message. Returns []
-    when there is nothing to deliver; makes no model call in that case.
+    when there is nothing to deliver, or when another run is delivering to this
+    character right now; makes no model call in either case.
     """
-    pending = unread(character.mem_bank)
+    if not unread(character.mem_bank):
+        return []
+    if not _lock(character.mem_bank):
+        return []                          # another run is delivering; ours wait for the next cycle
+    try:
+        return _deliver_locked(character, chat, cycle_id, feed)
+    finally:
+        _unlock(character.mem_bank)
+
+
+def _deliver_locked(character, chat, cycle_id: str, feed=None) -> List[str]:
+    pending = unread(character.mem_bank)   # re-read under the lock
     if not pending:
         return []
     texts = [m.text for m in pending]
