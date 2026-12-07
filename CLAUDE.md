@@ -270,17 +270,35 @@ EmoMAS benchmarks (debt / healthcare / disaster / education).
 
 ## 6c. Character matches — `emomas/character/` (Stage 1, host)
 Design: `proposals/character_dialogue/DESIGN.md` and (v2)
-`proposals/situation_cards/DESIGN.md`. Two characters negotiate a situation
-card turn by turn (`scripts/run_character_match.py`; which slots meet in
+`proposals/situation_cards/DESIGN.md`. The characters negotiate a situation
+card turn by turn (`scripts/run_character_match.py`; who speaks when in
 `emomas/character/schedule.py`). The old debt CSV path stays behind
-`--source debt` for the paper benchmark.
-- **Schedule rule (Addi, 2026-12-05, restated 2026-12-06): the one-way loop,
-  one round, no lap 2 ever.** One round = C→B, B→A, A→C (3 matches); one step
-  = one match. More rounds are the same three in the same order on new cards,
-  never a replay. No role swaps, no doubling back. The first-named slot opens
-  and plays the card's opener side. grace sits in node_c so the loop starts
-  with her. This is the default of `schedule.py` and the base preset;
-  overrides (`--pairs/--rounds/--swap/--card`) are for one-off runs only.
+`--source debt` for the paper benchmark (always pairwise).
+- **Schedule rule: the ring (Addi, 2026-12-07; replaces the three-match
+  round of 2026-12-05/06).** One round = ONE situation with THREE sides; the
+  speaker rotates C→B→A→C every turn, and each speaker runs the full turn
+  pipeline (own read of the others' lines, own emotion choice, own notes, one
+  stateless call). `schedule.MODE = "ring"`, `schedule.RING = (node_c,
+  node_b, node_a)`: the first slot opens, plays the card's `opener` side and
+  draws the round's three-sided card from its own queue; the second plays
+  `responder`, the third `third`. More rounds are the same ring on new cards,
+  never a replay; no lap 2, no role swaps. grace sits in node_c so the ring
+  starts with her. Engine: `emomas/character/ring_match.py`.
+  - **Three-way rule.** One offer on the table (the latest package proposed,
+    by whom, accepted by whom). `OFFER` replaces it and clears acceptances;
+    re-offering the table package = accepting it; `ACCEPT` with nothing (or
+    only one's own offer) on the table changes nothing. **Deal** = both other
+    sides have accepted the offer on the table (no two-side deals). **WALK**
+    by any side ends it for all three. **Clock** = the card's turns (a multiple
+    of 3); `--max-turns` is rounded up to a multiple of 3. No deal = 0 for all.
+  - **Scoring and learning per side, unchanged math:** each side's
+    `R = clip(O_i)·(1−m)` from its own points table, reservation and lines;
+    each side learns from its own R into its own files; characters' state
+    persists across rounds and runs (§6c state, PR 8).
+  - **Pairwise mode stays** (`--mode pairwise`, preset `cbacba`): one round =
+    C→B, B→A, A→C (3 two-party matches on two-sided cards), first-named opens.
+  - Overrides (`--mode/--ring/--pairs/--rounds/--swap/--card`) are for one-off
+    runs only.
 - **Situation cards** (`emomas/character/cards.py`, `card_match.py`,
   `emomas/data/cards/<family>/<id>.yaml`): a world, a package of 2 to 5 issues,
   and per side a private points table (best = 100), reservation (= `T_i`),
@@ -288,9 +306,39 @@ card turn by turn (`scripts/run_character_match.py`; which slots meet in
   `A_i` = own points for the agreed package, so `O_i` and `R` are unchanged and
   a deal at the reservation scores 0, like walking. Each match draws the
   opener's next card from its own queue (`queues.yaml`; count in
-  `mem_banks/<slot>/card_draws.json`). Moves: `OFFER: key=option; ...`,
+  `mem_banks/<slot>/card_draws.json`). **Three-sided cards** (ring mode) add a
+  `third` side with the same fields; the zone gives all three their
+  reservation; the clock is 9, 12 or 15 turns; queues serve two- and
+  three-sided cards apart (`slot_queue(..., parties=3)`, draws counted in
+  `ring_draws.json`); skill cards stay two-sided. Moves: `OFFER: key=option; ...`,
   `OFFER: none`, `ACCEPT`, `WALK`. Characters may say anything (Addi).
   *Check:* `python scripts/validate_cards.py`.
+- **HOAH situations (Addi, 2026-12-07; `emomas/hoah/`,
+  `proposals/hoah/DESIGN.md`).** By default (`--source hoah`) each match asks
+  the MCP tool **HOAH** for its situation instead of reading the library
+  itself. HOAH is an MCP stdio server in this repo (`scripts/hoah_server.py`;
+  in process unless `--hoah-cmd`). It takes an **emotional query** (the
+  opener's register, disposition and preferred emotions, or `--hoah-query`)
+  and returns either **speech** (the public situation in words + its card +
+  its skills) or **low-coherency embedding packets** (505 + 7 split-slice fp16
+  vectors, numbers only, mutual coherence ≤ 0.35). Ring rounds ask with
+  `parties: 3` for a three-sided situation; a two-sided answer falls back to
+  the library. Matches ask for speech;
+  the returned card must pass `validate_card`, else the slot's next library
+  card is played (`--hoah-strict` refuses). `--source cards` = library only.
+  **Bayesian skill cards** (`--skill-cards`, off by default): each skill HOAH
+  returns becomes a card kind with a Beta posterior in
+  `mem_banks/<slot>/hoah/skills.json`; a share of matches (`--skill-mix`,
+  0.34) plays the Thompson-chosen kind nearest a 0.5 deal rate, built on the
+  new situation by adding the skill's lever as an issue; credit 1 / 0.5 / 0
+  updates it. `--hoah-rows` writes those cards as `skill_seed` rows. No scoring
+  math changes. **The loop over MCP:** the same server offers
+  `run_character_loop` (calls `run_character_match.run`, same rules, background
+  thread, `character_loop_status`) and verbose character logging
+  (`character_log_configure` / `character_log_read`: whole generated text of
+  all or chosen characters, `experiments/live/character_log.jsonl`).
+  `scripts/hoah_call.py <tool> key=value` calls any tool from a terminal.
+  *Check:* `python emomas/hoah/selftest.py`.
 - **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
   networks and keys. The character is swappable: `characters/<id>/character.md`
   (YAML front matter, schema `SCHEMA` in `character/character.py`, + persona
@@ -365,6 +413,13 @@ state folder, and the orchestrator (like the verifier) sits outside the pods.
   paired baseline, 2026-12-06). Each character sees only the task and its own
   part; a neutral call merges the three answers. `run.reset_at_start` does not
   touch the effect ledgers.
+  Measurement switches (PR 2 review; all off by default, `orchestrator/config.py`,
+  `--preset orchestrator_measured`): neutral rewrite before judging, blindness
+  check, A/A noise pairs and measured noise, samples per arm, and leaving out
+  (or separately modelling) rows measured with operator messages or a fallback
+  category. Ledger rows always record message/note counts, `finish_reason` per
+  arm and UTC time. Inbox reads skip a half-written line; delivery takes a lock
+  file so two runs cannot deliver one message twice.
 - *Check:* `python emomas/orchestrator/selftest.py` and test 12 of
   `python emomas/character/selftest.py`.
 

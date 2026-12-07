@@ -839,6 +839,307 @@ def test_cards(root, theta):
     ok("13e a round plays three different cards from each opener's own queue; the next run's round "
        "draws the next cards, never a replay")
 
+    # v2 default: the situation comes from the HOAH tool (speech), skill cards on
+    from character.feed import Feed
+    from hoah.client import InProcessHoahClient
+    from hoah.source import HoahSituationSource
+    out, draws = tempfile.mkdtemp(prefix="hoahout_"), tempfile.mkdtemp(prefix="hoahdraws_")
+    feed_path = os.path.join(out, "feed.jsonl")
+    mock = Mock()
+    try:
+        cast = read_slots(root)
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        src = HoahSituationSource(InProcessHoahClient(), cards, cl.read_queues(), draws,
+                                  skill_cards=True, mix=1.0, log=lambda *a: None)
+        r = rcm.run_card_schedule(root, cast, schedule_pairs(), 1, False, cards, chat, emb, theta, 1, False,
+                                  out, "20990101_000002", quiet=True, draws_dir=draws, max_turns=2,
+                                  feed=Feed("t", feed_path), hoah=src)
+        assert [x["situation_via"] for x in r] == ["hoah"] * 3 and all(x["skill_kind"] for x in r)
+        bases = [x["card"].split("__")[0] for x in r]
+        assert bases == [cl.slot_queue(op, cards)[0].id for op in ("node_c", "node_b", "node_a")], bases
+        for x in r:
+            with open(os.path.join(out, x["match"] + ".json"), encoding="utf-8") as fh:
+                res = json.load(fh)
+            h = res["hoah"]
+            assert h["kind"] == x["skill_kind"] and h["speech"]["text"] and "posterior" in h
+        with open(feed_path, encoding="utf-8") as fh:
+            ev = [json.loads(line) for line in fh]
+        hoah_ev = [e for e in ev if e["kind"] == "hoah"]
+        assert len(hoah_ev) == 3 and all(e["text"] and e["query"] for e in hoah_ev)
+        assert hoah_ev[0]["node"] == "node_c"
+    finally:
+        mock.close()
+        for d in (out, draws):
+            shutil.rmtree(d, ignore_errors=True)
+    ok("13f HOAH source (v2 default): each match asks HOAH with the opener's emotional query, plays its "
+       "situation (here a Bayesian skill card on it), logs the speech to the feed and updates the posterior")
+
+    # the whole loop through the MCP API, with verbose logging of one character
+    from hoah.loop import LoopRunner
+    from hoah.server import HoahServer, LibraryBackend
+    tmp = tempfile.mkdtemp(prefix="hoahloop_")
+    saved = (rcm.ROOT, rcm.DRAWS, rcm.OUT, os.environ.get("SIDECAR_FEED"), os.environ.get("SIDECAR_CHARLOG_DIR"))
+    mock = Mock()
+    try:
+        rcm.ROOT, rcm.DRAWS, rcm.OUT = root, os.path.join(tmp, "draws"), os.path.join(tmp, "out")
+        os.environ["SIDECAR_FEED"] = os.path.join(tmp, "feed.jsonl")
+        os.environ["SIDECAR_CHARLOG_DIR"] = os.path.join(tmp, "charlog")
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        srv = HoahServer(LibraryBackend())
+        srv.loop = LoopRunner(client_factory=lambda: InProcessHoahClient(srv), log=lambda s: None,
+                              run_fn=lambda argv, **kw: rcm.run(argv, chat=chat, embedder=emb, **kw))
+        srv.call_tool("character_log_configure", {"enabled": True, "characters": ["node_c"], "raw": True})
+        st = srv.call_tool("run_character_loop", {"max_turns": 2, "k": 1, "wait": True,
+                                                   "mode": "pairwise"})
+        assert st["status"] == "done", st
+        assert st["matches"] == 3 and [m["situation_via"] for m in st["summary"]] == ["hoah"] * 3
+        recs = srv.call_tool("character_log_read", {})["records"]
+        assert recs and all(r["node"] == "node_c" and r["raw"] for r in recs), recs
+        first = st["summary"][0]["match"]
+        with open(os.path.join(rcm.OUT, first + ".json"), encoding="utf-8") as fh:
+            said = [t["text"] for t in json.load(fh)["transcript"] if t["node"] == "node_c"]
+        assert [r["text"] for r in recs if r["match"] == first] == said
+    finally:
+        mock.close()
+        rcm.ROOT, rcm.DRAWS, rcm.OUT = saved[:3]
+        for k, v in (("SIDECAR_FEED", saved[3]), ("SIDECAR_CHARLOG_DIR", saved[4])):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+    ok("13g the whole character loop runs through the MCP API (run_character_loop, mode pairwise: one "
+       "round C->B, B->A, A->C on HOAH situations) and the verbose log keeps exactly node_c's generated text")
+
+
+# ---------------------------------------------------------------- 15
+def test_ring(root, theta):
+    """Ring mode (Addi, 2026-12-07): one round = one three-sided situation; the
+    speaker rotates C -> B -> A -> C every turn, each running the full turn
+    pipeline; a deal needs all three; a walk ends it for all; per-side R."""
+    sys.path.insert(0, os.path.join(_ROOT, "scripts"))
+    import run_character_match as rcm
+    from character import cards as cl
+    from character import schedule
+    from character.character import read_slots
+    from character.ring_match import play_ring_match, ring_turn_limit
+    from models.bayesian_multiagent import BayesianTransitionModel
+
+    # schedule: ring is the default; pairwise stays available unchanged
+    assert schedule.MODE == "ring" and schedule.RING == ("node_c", "node_b", "node_a")
+    assert list(schedule.rings()) == [(1, schedule.RING)]
+    assert [r for r, _ in schedule.rings(rounds=3)] == [1, 2, 3]
+    assert schedule.ring_turns(schedule.RING, 7) == ["node_c", "node_b", "node_a"] * 2 + ["node_c"]
+    assert schedule.parse_ring("c,b,a") == schedule.RING == schedule.parse_ring("c-b-a")
+    for bad in ("c,b", "c,c,a", "a,b,c,a"):
+        try:
+            schedule.parse_ring(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    assert [(c, d) for _, c, d in schedule.matches()] == schedule.PAIRINGS
+    base = yaml_load(os.path.join(_ROOT, "experiments", "presets", "base.yaml"))
+    assert base["match"]["mode"] == "ring" and schedule.parse_ring(base["match"]["ring"]) == schedule.RING
+    cb = yaml_load(os.path.join(_ROOT, "experiments", "presets", "cbacba.yaml"))
+    assert cb["match"]["mode"] == "pairwise"
+    ok("15a schedule: ring mode is the default (C -> B -> A -> C, one three-way negotiation a round); "
+       "pairwise C->B, B->A, A->C stays available (cbacba preset)")
+
+    # cards: three-sided cards validate; queues keep two- and three-sided apart
+    cards = cl.load_all()
+    ring_cards = [c for c in cards.values() if c.parties == 3]
+    assert len(ring_cards) >= 6
+    for c in ring_cards:
+        assert c.keys == ("opener", "responder", "third") and c.turns % 3 == 0 and c.zone()
+        for p in c.zone():
+            assert all(c.sides[k].score(p) >= c.sides[k].reservation for k in c.keys)
+    q3 = cl.slot_queue("node_c", cards, parties=3)
+    assert q3 and all(c.parties == 3 for c in q3)
+    assert all(c.parties == 2 for c in cl.slot_queue("node_c", cards))
+    bad = cl.parse_card(yaml_load(q3[0].path), q3[0].path)
+    bad.turns = 10
+    assert any("multiple of 3" in x for x in cl.validate_card(bad))
+    bad = cl.parse_card(yaml_load(q3[0].path), q3[0].path)
+    bad.sides["third"].points = dict(bad.sides["responder"].points)
+    assert any("same points table" in x for x in cl.validate_card(bad))
+    bad = cl.parse_card(yaml_load(q3[0].path), q3[0].path)
+    bad.sides["third"].reservation = 99
+    assert any("no deal zone" in x for x in cl.validate_card(bad))
+    try:
+        q3[0].other("opener")
+        raise AssertionError("other() on a three-sided card")
+    except cl.CardError:
+        pass
+    ok("15b three-sided cards: a zone that gives ALL three their floor, a clock in multiples of 3, "
+       "distinct points tables; queues serve two- and three-sided cards apart")
+
+    emb = FallbackEmbedder()
+    c = q3[0]
+    z = c.zone()
+    P, Q = z[0], z[-1]
+    assert P != Q
+    offer = lambda pkg: "OFFER: " + c.describe(pkg)      # noqa: E731
+
+    def seats():
+        out = {}
+        for key, n in zip(c.keys, schedule.RING):
+            ch = Character.for_slot(n, root)
+            out[key] = Side(ch, BayesianTransitionModel(), Retriever.load(ch, emb), theta=theta, k=1)
+        return out
+
+    # C offers P, B accepts, A accepts: a deal at turn 3, scored per side
+    st = seats()
+    learned = {}
+    for key, side in st.items():
+        side.model.update_model = (lambda f, k: lambda r: (learned.setdefault(k, r), f(r))[1])(
+            side.model.update_model, key)
+    chat = ScriptChat(["Here is what I can live with.\n" + offer(P), "Fine by me.\nACCEPT",
+                       "Agreed.\nACCEPT"])
+    res = play_ring_match(c, st, chat, "ring-deal")
+    assert res["agreement"] and res["package"] == P and res["turns"] == 3, res["moves"]
+    assert [t["node"] for t in res["transcript"]] == list(schedule.RING)
+    assert [t["side"] for t in res["transcript"]] == list(c.keys) and res["ring"] == list(schedule.RING)
+    assert res["proposed_by"] == "opener" and set(res["scores"]) == set(c.keys) == set(learned)
+    for key in c.keys:
+        sc = res["scores"][key]
+        assert sc["points"] == c.sides[key].score(P) and sc["utility"] >= 0
+        assert sc["node"] == st[key].node_id and learned[key]["reward"] == sc["reward"]
+    for i, key in enumerate(c.keys):                       # each sees only its own secret
+        assert c.sides[key].secret in chat.users[i]
+        assert all(c.sides[o].secret not in chat.users[i] for o in c.keys if o != key)
+    assert "Still needed: you, the " + c.sides["third"].role in chat.users[1]
+    assert "(offers: " in chat.users[1] and "accepts the offer on the table" in chat.users[2]
+    ok("15c the speaker rotates C -> B -> A, each with its own full pipeline (own read, emotion, notes, "
+       "secret); a deal when both other sides accept the offer on the table; each side scored and "
+       "learning from its own R")
+
+    # a new offer clears acceptances; re-offering the table package counts as accepting it
+    st = seats()
+    chat = ScriptChat([offer(P), "ACCEPT", "No, this.\n" + offer(Q), "ACCEPT", offer(Q)])
+    res = play_ring_match(c, st, chat, "ring-counter")
+    assert res["agreement"] and res["package"] == Q and res["turns"] == 5 and res["proposed_by"] == "third"
+    assert res["transcript"][4]["supports"] and res["offers"] == 2
+    assert res["transcript"][2]["table"]["accepted"] == []
+    # accepting with no offer, or one's own offer, changes nothing
+    st = seats()
+    chat = ScriptChat(["ACCEPT", offer(P), "ACCEPT", "Talk.\nOFFER: none", "ACCEPT"] + ["OFFER: none"] * 10)
+    res = play_ring_match(c, st, chat, "ring-own", max_turns=6)
+    mv = [t["move"] for t in res["transcript"]]
+    # C accepts nothing; B offers; A accepts; C passes; B "accepts" its own offer
+    assert mv[:5] == ["accept_without_offer", "offer", "accept", "none", "accept_without_offer"], mv
+    assert res["transcript"][4]["table"]["accepted"] == ["third"] and not res["agreement"]
+    ok("15d a new offer replaces the table and clears acceptances; re-offering it counts as accepting; "
+       "accepting nothing or one's own offer changes nothing")
+
+    # WALK by any side ends it for all three; the clock ends with no deal; R = 0
+    st = seats()
+    res = play_ring_match(c, st, ScriptChat([offer(P), "No.\nWALK"]), "ring-walk")
+    assert not res["agreement"] and res["walked_by"] == "responder" and res["turns"] == 2
+    assert all(s["reward"] == 0 for s in res["scores"].values()) and len(res["scores"]) == 3
+    assert ring_turn_limit(c, 8) == 9 and ring_turn_limit(c, 9) == 9 and ring_turn_limit(c) == c.turns
+    st = seats()
+    res = play_ring_match(c, st, ScriptChat(["OFFER: none"] * 9), "ring-clock", max_turns=8)
+    assert res["turns"] == 9 and not res["agreement"] and all(s["reward"] == 0 for s in res["scores"].values())
+    assert [t["node"] for t in res["transcript"]] == list(schedule.RING) * 3
+    ok("15e WALK by any side ends it for all three; --max-turns 8 becomes 9 (equal turns); "
+       "no deal scores 0 for every side")
+
+    # the runner: one file per round, the first speaker's ring queue, memory carried across rounds
+    out, draws = tempfile.mkdtemp(prefix="ringout_"), tempfile.mkdtemp(prefix="ringdraws_")
+    mock = Mock()
+    try:
+        cast = read_slots(root)
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        saved = {}
+        for n in schedule.RING:
+            p = os.path.join(Character.for_slot(n, root, cast[n]).mem_bank, "emotion_model.json")
+            saved[n] = os.path.getmtime(p) if os.path.exists(p) else None
+        r = rcm.run_ring_schedule(root, cast, schedule.RING, 2, cards, chat, emb, theta, 1, False,
+                                  out, "20990101_000010", draws_dir=draws, max_turns=3, quiet=True)
+        assert len(r) == 2 and [x["round"] for x in r] == [1, 2] and all(x["mode"] == "ring" for x in r)
+        assert [x["card"] for x in r] == [q3[0].id, q3[1].id]
+        assert all(x["ring"] == list(schedule.RING) for x in r)
+        assert len([f for f in os.listdir(out) if f.endswith(".json")]) == 2
+        with open(os.path.join(out, r[0]["match"] + ".json"), encoding="utf-8") as fh:
+            res = json.load(fh)
+        assert [t["node"] for t in res["transcript"]] == list(schedule.RING)
+        with open(os.path.join(out, r[0]["match"] + ".md"), encoding="utf-8") as fh:
+            md = fh.read()
+        assert all(cast[n] in md for n in schedule.RING)
+        for n in schedule.RING:          # every character's learned state saved, in its own folder
+            p = os.path.join(Character.for_slot(n, root, cast[n]).mem_bank, "emotion_model.json")
+            assert os.path.exists(p) and os.path.getmtime(p) != saved[n]
+        assert cl.next_draw(draws, "node_c", 3) == 2 and cl.next_draw(draws, "node_c") == 0
+        r2 = rcm.run_ring_schedule(root, cast, schedule.RING, 1, cards, chat, emb, theta, 1, False,
+                                   out, "20990101_000011", draws_dir=draws, max_turns=3, quiet=True)
+        assert r2[0]["card"] == q3[2].id
+    finally:
+        mock.close()
+        for d in (out, draws):
+            shutil.rmtree(d, ignore_errors=True)
+    ok("15f the runner plays one three-way negotiation per round from node_c's three-sided queue (the "
+       "next run draws the next card), writes one trace per round and saves all three characters' state")
+
+    # HOAH supplies three-sided situations (parties=3); a two-sided answer falls back
+    from hoah.client import InProcessHoahClient
+    from hoah.source import HoahSituationSource
+    draws = tempfile.mkdtemp(prefix="ringhoah_")
+    try:
+        src = HoahSituationSource(InProcessHoahClient(), cards, cl.read_queues(), draws,
+                                  skill_cards=True, mix=1.0, log=lambda *a: None)
+        card, info = src.next("node_c", "calm", parties=3)
+        assert info["via"] == "hoah" and card.parties == 3 and card.id == q3[0].id and not info["kind"]
+        assert card.sides["third"].role in info["speech"]["text"]
+
+        class TwoSided:
+            id = "two-sided"
+
+            def call(self, args):
+                return InProcessHoahClient().call({k: v for k, v in args.items() if k != "parties"})
+        card, info = HoahSituationSource(TwoSided(), cards, cl.read_queues(), draws,
+                                         log=lambda *a: None).next("node_c", "calm", parties=3)
+        assert info["via"] == "library-fallback" and card.parties == 3 and "3-sided" in info["fallback_reason"]
+    finally:
+        shutil.rmtree(draws, ignore_errors=True)
+    ok("15g HOAH serves three-sided situations for ring rounds (parties=3); a two-sided answer falls "
+       "back to the first speaker's next three-sided library card")
+
+    # the whole ring through the MCP API (run_character_loop default)
+    from hoah.loop import LoopRunner
+    from hoah.server import HoahServer, LibraryBackend
+    tmp = tempfile.mkdtemp(prefix="ringloop_")
+    saved = (rcm.ROOT, rcm.DRAWS, rcm.OUT, os.environ.get("SIDECAR_FEED"), os.environ.get("SIDECAR_CHARLOG_DIR"))
+    mock = Mock()
+    try:
+        rcm.ROOT, rcm.DRAWS, rcm.OUT = root, os.path.join(tmp, "draws"), os.path.join(tmp, "out")
+        os.environ["SIDECAR_FEED"] = os.path.join(tmp, "feed.jsonl")
+        os.environ["SIDECAR_CHARLOG_DIR"] = os.path.join(tmp, "charlog")
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        srv = HoahServer(LibraryBackend())
+        srv.loop = LoopRunner(client_factory=lambda: InProcessHoahClient(srv), log=lambda s: None,
+                              run_fn=lambda argv, **kw: rcm.run(argv, chat=chat, embedder=emb, **kw))
+        st = srv.call_tool("run_character_loop", {"max_turns": 3, "k": 1, "wait": True})
+        assert st["status"] == "done", st
+        assert st["matches"] == 1 and st["summary"][0]["situation_via"] == "hoah", st["summary"]
+        with open(os.path.join(rcm.OUT, st["summary"][0]["match"] + ".json"), encoding="utf-8") as fh:
+            res = json.load(fh)
+        assert res["mode"] == "ring" and [t["node"] for t in res["transcript"]] == list(schedule.RING)
+        with open(os.environ["SIDECAR_FEED"], encoding="utf-8") as fh:
+            ev = [json.loads(line) for line in fh]
+        start = [e for e in ev if e["kind"] == "match_start"][0]
+        assert start["mode"] == "ring" and [x["node"] for x in start["ring"]] == list(schedule.RING)
+    finally:
+        mock.close()
+        rcm.ROOT, rcm.DRAWS, rcm.OUT = saved[:3]
+        for k, v in (("SIDECAR_FEED", saved[3]), ("SIDECAR_CHARLOG_DIR", saved[4])):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+    ok("15h run_character_loop's default is the ring: one three-way negotiation on a HOAH situation, "
+       "C -> B -> A, announced as one ring in the live feed")
+
 
 def yaml_load(path):
     import yaml
@@ -1063,6 +1364,7 @@ def main():
         test_inbox_and_feed()
         test_cards(root, theta_synth)
         test_state_persists_across_rounds(root)
+        test_ring(root, theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

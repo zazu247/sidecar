@@ -38,7 +38,7 @@ sys.path[:0] = [os.path.join(ROOT, "emomas"), ROOT]
 from character.feed import feed_path  # noqa: E402
 
 POLL_SECONDS = 0.5
-SPOKEN_KINDS = ("turn", "reply", "orch_part")
+SPOKEN_KINDS = ("hoah", "turn", "reply", "orch_part")
 
 _COLORS = {"grey": "\033[90m", "bold": "\033[1m", "cyan": "\033[36m", "yellow": "\033[33m",
            "green": "\033[32m", "magenta": "\033[35m", "reset": "\033[0m"}
@@ -92,6 +92,11 @@ def format_event(ev: Dict[str, Any], style: Style, thoughts: bool = False) -> Op
         parts = [f"{s.get('character')} reward {s.get('reward')}" for s in scores.values()]
         result = f"agreed at {ev['agreed']:g}" if ev.get("agreement") else "no agreement"
         return f"{t} {style('green', '== ' + result)} after {ev.get('turns')} turns; " + "; ".join(parts)
+    if kind == "hoah":
+        how = ev.get("via") or "hoah"
+        kind_s = f", skill card: {ev['skill_kind']}" if ev.get("skill_kind") else ""
+        return (f"{t} {style('magenta', 'HOAH')} ({how}{kind_s}) for {ev.get('node')}, "
+                f"query \"{ev.get('query')}\":\n         \"{(ev.get('text') or '').strip()[:600]}\"")
     if kind == "message":
         return f"{t} {style('magenta', 'to ' + str(ev.get('character')))}: \"{ev.get('text')}\""
     if kind == "reply":

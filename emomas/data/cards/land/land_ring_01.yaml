@@ -1,0 +1,78 @@
+# Three-sided situation card (ring mode: one three-way negotiation per round).
+# Speaking order: opener (node_c), responder (node_b), third (node_a). A deal needs all three.
+id: land_ring_01
+family: land
+title: The common at Breck
+tier: 1
+world: Breck common is forty acres of rough grass and one spring above the village. The graziers'
+  cooperative has kept sheep on it for a century, the parish council owns it, and every September
+  a travelling horse fair camps on its lower field. This year the spring was fouled during
+  the fair and the sheep fell sick. The three have agreed to meet in the church hall before
+  the fair's wagons arrive.
+stake: 60000
+issues:
+- key: grazing
+  name: Days a year the cooperative may graze the common
+  unit: days
+  options: ['90', '120', '150', '180']
+- key: fair_field
+  name: The fair keeps the lower field for its September camp
+  options: ['no', 'yes']
+- key: spring_fence
+  name: The spring is fenced off and piped to a trough
+  options: ['no', 'yes']
+- key: upkeep
+  name: Who pays the common's upkeep
+  options: [parish, split, users]
+sides:
+  opener:
+    role: chair of the graziers' cooperative
+    reservation: 38
+    aim: 65
+    points:
+      grazing: [0, 15, 30, 40]
+      fair_field: [20, 0]
+      spring_fence: [0, 25]
+      upkeep: [15, 8, 0]
+    brief: Your members lost eleven ewes to the fouled spring and some of them cannot afford
+      another bad year. You need the grazing days and you need the spring clean. You do not
+      hate the fair, but its horses and the sheep share one field badly.
+    secret: Two of your members have already been offered winter grazing on a farm across
+      the valley, so the cooperative could manage on fewer days.
+    walk_away: Withdraw the flock and petition the county to register the common as a farm.
+    clock_cost: Each turn the sick ewes need hay the cooperative cannot pay for.
+  responder:
+    role: clerk of the parish council
+    reservation: 45
+    aim: 80
+    points:
+      grazing: [20, 14, 7, 0]
+      fair_field: [0, 15]
+      spring_fence: [25, 0]
+      upkeep: [0, 20, 40]
+    brief: The parish owns the common and pays for every fence and ditch on it out of a budget
+      that is already short. The fair brings the only money the village shops see all autumn.
+      You want the common shared and paid for by the people who use it.
+    secret: The council has a grant for a water trough it must spend before March or lose
+      it, so the fence would cost the parish almost nothing.
+    walk_away: Let the old grazing licence lapse and rent the common to whoever bids most.
+    clock_cost: Each turn the shopkeepers ask whether the fair is still coming.
+  third:
+    role: master of the horse fair
+    reservation: 45
+    aim: 88
+    points:
+      grazing: [12, 8, 4, 0]
+      fair_field: [0, 55]
+      spring_fence: [8, 0]
+      upkeep: [0, 12, 25]
+    brief: The fair has camped on Breck common for sixty years and the families who run it
+      have nowhere else in the valley to go. Without the lower field there is no fair this
+      year. You know some of your grooms watered horses at the spring and you are ashamed
+      of it.
+    secret: A landowner ten miles south has offered the fair a field for next year, though
+      the families would rather stay at Breck.
+    walk_away: Turn the wagons south and leave Breck for good.
+    clock_cost: Each turn the wagons sit on the road and the families pay for stabling.
+clock:
+  turns: 9
