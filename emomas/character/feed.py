@@ -92,6 +92,8 @@ class Feed:
             offer=entry.get("offer"),
             text=text[:MAX_TEXT_CHARS],
             thought=entry.get("evaluation"),
+            calibration=entry.get("calibration"),
+            speech_card=entry.get("speech_card"),
         )
 
 

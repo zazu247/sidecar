@@ -910,6 +910,8 @@ class BayesianTransitionModel:
         # turn reveals the gap movement.
         self._calib_trajectory: List[Dict[str, Any]] = []
         self._prev_calib: Optional[Dict[str, Any]] = None
+        # Last turn's calibration snapshot, surfaced in select_emotion's output.
+        self._last_calib_info: Optional[Dict[str, Any]] = None
 
         # State tracking
         self.current_emotion = 'N'  # Start with Neutral
@@ -1048,19 +1050,34 @@ class BayesianTransitionModel:
         escalate = scorer.should_escalate(
             x_vec, delta_norm=delta_norm, eps=0.02,
             phase_changed=phase_changed, new_finding=new_finding)
-        if not escalate and scorer.student.is_warm:
-            probs, entropy = scorer.student.predict(x_vec)
-            idx = int(np.argmax(probs))
-            for pred in predictions:
-                if pred.agent_name == 'EmotionalCoherence':
-                    pred.target_emotion = IDX_TO_EMOTION[idx]
-                    # Confidence as 1 - normalised entropy (bounded).
-                    max_ent = math.log(N_EMOTIONS)
-                    pred.confidence = float(max(0.1, 1.0 - entropy / max_ent))
-                    pred.reasoning = (f"CPU-distilled coherence (quiet tick, "
-                                      f"H={entropy:.2f}) -> {pred.target_emotion}")
-                    break
+        student_entropy = None
+        used_student = False
+        if scorer.student.is_warm:
+            probs, student_entropy = scorer.student.predict(x_vec)
+            if not escalate:
+                used_student = True
+                idx = int(np.argmax(probs))
+                for pred in predictions:
+                    if pred.agent_name == 'EmotionalCoherence':
+                        pred.target_emotion = IDX_TO_EMOTION[idx]
+                        # Confidence as 1 - normalised entropy (bounded).
+                        max_ent = math.log(N_EMOTIONS)
+                        pred.confidence = float(max(0.1, 1.0 - student_entropy / max_ent))
+                        pred.reasoning = (f"CPU-distilled coherence (quiet tick, "
+                                          f"H={student_entropy:.2f}) -> {pred.target_emotion}")
+                        break
 
+        # A compact, serialisable snapshot of this turn's calibration, surfaced
+        # in select_emotion's output so each character's EmoMAS trace shows which
+        # specialist carried the vote and what the CPU distiller decided.
+        self._last_calib_info = {
+            "weights": {k: round(float(v), 4) for k, v in scorer.weights.items()},
+            "chosen_specialist": max(scorer.weights, key=scorer.weights.get),
+            "student_warm": bool(scorer.student.is_warm),
+            "student_entropy": None if student_entropy is None else round(float(student_entropy), 4),
+            "escalated": bool(escalate),
+            "used_distilled_coherence": used_student,
+        }
         return dict(scorer.weights)
 
     def _consecutive_stalls(self) -> int:
@@ -1174,7 +1191,8 @@ class BayesianTransitionModel:
         })
 
         # RETURN ONLY WHAT'S NEEDED
-        return {
+        calibrated_on = self.calibrated and self.scorer is not None
+        result = {
             "emotion": selected_emotion,
             "emotion_name": EMOTION_NAMES[selected_emotion],
             "emotion_text": emotion_prompts.get(selected_emotion, "Use a professional tone"),
@@ -1186,8 +1204,13 @@ class BayesianTransitionModel:
             "context_key": context_key,
             "rl_state_key": rl_state_key,
             "phase": context.negotiation_phase,
-            "policy_mode": "bayesian"
+            "policy_mode": "calibrated" if calibrated_on else "bayesian"
         }
+        # Surface the calibrated specialist weights + CPU-distiller signals so each
+        # character's EmoMAS output shows what carried the vote this turn.
+        if calibrated_on and self._last_calib_info is not None:
+            result["calibration"] = self._last_calib_info
+        return result
 
     def _count_recent_negativity(self, context: TransitionContext) -> int:
         """Negative debtor emotions among the last CRISIS_WINDOW debtor turns."""

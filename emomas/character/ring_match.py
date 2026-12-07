@@ -51,6 +51,7 @@ from .card_match import (DIALOG_LINES, MAX_TOKENS, RELAY_PROSE_CHARS, SCENARIO_T
 from .cards import Card, CardError
 from .match import OPP_MANIP_THRESHOLD, OPP_MANIP_WINDOW, Side
 from .perception import pressure_words, read_counterpart
+from .speech import speech_card
 
 # The paper's role names (characters' role_overrides are keyed by them): the
 # opener keeps "creditor"; both other sides answer it, as the "debtor" did.
@@ -232,6 +233,8 @@ def play_ring_match(card: Card, seats: Dict[str, Side], chat, match_id: str,
                             "accepted": list(table["accepted"])} if table else None),
                  "emotion": emo["emotion"], "emotion_name": emo["emotion_name"],
                  "emotion_confidence": round(float(emo.get("confidence", 0.0)), 3),
+                 "calibration": emo.get("calibration"),
+                 "speech_card": speech_card(text, emo),
                  "transition": emo.get("transition"),
                  "followed_agents": [a["agent"] for a in emo.get("agent_predictions", [])
                                      if a.get("target") == emo["emotion"]],

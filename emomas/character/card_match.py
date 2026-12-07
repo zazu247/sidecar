@@ -28,6 +28,8 @@ Scoring and learning: verifier_score / learn, per side, from its own R only.
 """
 
 import re
+
+from .speech import speech_card
 import time
 from typing import Callable, Dict, List, Optional
 
@@ -202,6 +204,8 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
                  "points": cs.score(pkg) if pkg else None,
                  "emotion": emo["emotion"], "emotion_name": emo["emotion_name"],
                  "emotion_confidence": round(float(emo.get("confidence", 0.0)), 3),
+                 "calibration": emo.get("calibration"),
+                 "speech_card": speech_card(text, emo),
                  "transition": emo.get("transition"),
                  "followed_agents": [a["agent"] for a in emo.get("agent_predictions", [])
                                      if a.get("target") == emo["emotion"]],
