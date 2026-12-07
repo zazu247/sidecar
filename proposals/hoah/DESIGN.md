@@ -83,6 +83,35 @@ prompts: the prompt is unchanged.
    for the pod to load into its own `emomas_master_dataset`. `skill_seed` is
    the existing Stage-0 origin, so no origin, sampling or scoring rule changes.
 
+## The character loop and verbose logging over MCP
+
+Addi, 2026-12-07: "migrate the whole character loop. and when you do, add
+functions in the mcp api for verbose character logging that logs all or some
+characters generated text."
+
+The HOAH server now offers five tools:
+
+| Tool | Does |
+|---|---|
+| `HOAH` | a situation for an emotional query: speech or packets (above) |
+| `run_character_loop` | runs the character loop: `run()` of `scripts/run_character_match.py`, the same code the CLI runs, so the rules are the same (one round = C→B, B→A, A→C, new situations, no replay). Arguments: `rounds`, `source`, `query`, `skill_cards`, `skill_mix`, `strict`, `rows`, `max_turns`, `k`, and the one-off `pairs`, `card`, `slot_a/b/c`. Situations come from this server's own HOAH, in process. It starts on a background thread and returns a `run_id`, so the server keeps answering while the characters talk; `wait: true` blocks instead. One run at a time. |
+| `character_loop_status` | status, the last progress lines, and per match: card, how it was supplied, skill kind, agreement, each side's points, utility and reward |
+| `character_log_configure` | verbose character logging on or off, for all characters (`*`) or chosen ones (character ids and/or slots); `raw` also keeps the model's raw output, `thoughts` the private evaluation line |
+| `character_log_read` | the logged text, filtered by characters, match, run, `since`, newest `limit` |
+
+The log (`emomas/hoah/charlog.py`) keeps the **whole** text of every match turn
+and every in-character reply to an operator message, for the selected
+characters, in `experiments/live/character_log.jsonl` (gitignored). The live
+feed cuts turns to 2,000 characters; the log does not. The switch is a file
+(`character_log.json`) read on every write, so logging can be turned on, off,
+or onto other characters during a run, and a CLI run logs too. It is host-side
+and one-way like the feed: no character reads it.
+
+The CLI is unchanged (`python scripts/run_character_match.py`). To call any
+tool from a terminal: `python scripts/hoah_call.py <tool> key=value ...`.
+While the server speaks MCP on stdout, everything the loop prints goes to
+stderr.
+
 ## What does not change
 
 Scoring math: `A_i` = own points, `T_i` = reservation,
@@ -92,5 +121,5 @@ like the curriculum. Skill cards are off unless `--skill-cards`
 (`hoah.skill_cards: true`). HOAH runs on the host, like the verifier; its
 ledgers and draw counts are per slot and no slot reads another's.
 
-*Check:* `python emomas/hoah/selftest.py`, and test 13f of
+*Check:* `python emomas/hoah/selftest.py`, and tests 13f and 13g of
 `python emomas/character/selftest.py`.

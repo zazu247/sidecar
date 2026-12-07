@@ -72,7 +72,8 @@ def test_contract():
 def test_server_speech():
     cl_ = InProcessHoahClient(SERVER)
     rpc = SERVER.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-    assert [t["name"] for t in rpc["result"]["tools"]] == ["HOAH"]
+    assert [t["name"] for t in rpc["result"]["tools"]] == [
+        "HOAH", "run_character_loop", "character_loop_status", "character_log_configure", "character_log_read"]
     init = SERVER.handle({"jsonrpc": "2.0", "id": 2, "method": "initialize",
                           "params": {"protocolVersion": "2025-06-18"}})
     assert init["result"]["protocolVersion"] == "2025-06-18" and "tools" in init["result"]["capabilities"]
@@ -268,6 +269,101 @@ def test_source_skill_cards():
        "ledger stay in the slot's own folder; mix=0 plays HOAH's situation unchanged")
 
 
+def test_loop_and_log_tools():
+    import threading
+    import time
+    from character.feed import MAX_TEXT_CHARS, Feed
+    from hoah.charlog import CharacterLog, LoggingFeed
+    from hoah.loop import LoopRunner, loop_argv
+    from hoah.server import ToolError
+
+    assert loop_argv({}) == []
+    assert loop_argv({"rounds": 2, "skill_cards": True, "skill_mix": 0.5, "query": "calm", "slot_a": "grace",
+                      "max_turns": 6, "strict": True}) == [
+        "--rounds", "2", "--hoah-query", "calm", "--skill-cards", "--skill-mix", "0.5", "--hoah-strict",
+        "--max-turns", "6", "--slot_a", "grace"]
+    for bad in ({"rounds": 0}, {"rounds": "2"}, {"skill_mix": 2}, {"source": "web"}, {"oops": 1}):
+        _raises(ValueError, loop_argv, bad)
+
+    gate = threading.Event()
+    calls = []
+
+    def fake_run(argv, say=print, hoah_client=None, quiet=False, **_kw):
+        calls.append((argv, quiet, hoah_client is not None))
+        say("cast: ...")
+        gate.wait(5)
+        if "--card" in argv:
+            raise RuntimeError("boom")
+        return {"code": 0, "stamp": "s", "matches": 1, "out_dir": "x",
+                "summary": [{"match": "m1", "card": "debt_01", "situation_via": "hoah", "agreement": True,
+                             "scores": {"opener": {"character": "grace", "points": 60, "utility": 0.2,
+                                                   "reward": 0.2, "manipulation": {"m": 0.1}}}}]}
+
+    logd = tempfile.mkdtemp(prefix="hoah_charlog_")
+    try:
+        srv = HoahServer(LibraryBackend(), charlog=CharacterLog(logd))
+        srv.loop = LoopRunner(client_factory=lambda: InProcessHoahClient(srv), run_fn=fake_run,
+                              log=lambda s: None)
+        st = srv.call_tool("run_character_loop", {"rounds": 1})
+        assert st["status"] == "running"
+        _raises(ToolError, srv.call_tool, "run_character_loop", {})              # one run at a time
+        assert srv.call_tool("character_loop_status", {})["status"] == "running"  # server still answers
+        gate.set()
+        for _ in range(100):
+            if srv.call_tool("character_loop_status", {})["status"] != "running":
+                break
+            time.sleep(0.05)
+        done = srv.call_tool("character_loop_status", {"run_id": st["run_id"]})
+        assert done["status"] == "done" and done["summary"][0]["scores"]["opener"]["reward"] == 0.2
+        assert "manipulation" not in done["summary"][0]["scores"]["opener"] and done["progress"] == ["cast: ..."]
+        assert calls[0] == (["--rounds", "1"], True, True)                        # quiet, HOAH in process
+        bad = srv.call_tool("run_character_loop", {"card": "x", "wait": True})
+        assert bad["status"] == "failed" and "boom" in bad["error"]
+        _raises(ToolError, srv.call_tool, "character_loop_status", {"run_id": "nope"})
+        _raises(ToolError, srv.call_tool, "run_character_loop", {"rounds": "two"})
+        resp = srv.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                           "params": {"name": "character_log_read", "arguments": {"limit": "x"}}})
+        assert resp["result"]["isError"]
+
+        # verbose character log: off by default, then some characters, whole text
+        log = srv.charlog
+        long_text = "word " * (MAX_TEXT_CHARS // 2)
+        feedp = os.path.join(logd, "feed.jsonl")
+        lf = LoggingFeed(Feed("r1", feedp), log)
+        entry = {"turn": 1, "node": "node_c", "character": "grace", "role": "x", "text": long_text,
+                 "raw": "RAW " + long_text, "evaluation": "private line", "move": "offer"}
+        lf.turn("m1", entry)
+        assert srv.call_tool("character_log_read", {})["count"] == 0               # off by default
+        cfg = srv.call_tool("character_log_configure", {"enabled": True, "characters": ["c", "van_hohenheim"]})
+        assert cfg["config"]["characters"] == ["node_c", "van_hohenheim"]
+        lf.turn("m1", entry)
+        lf.turn("m1", {**entry, "node": "node_a", "character": "fool_of_the_endless"})   # not selected
+        lf.turn("m1", {**entry, "node": "node_b", "character": "van_hohenheim", "turn": 2})
+        lf.emit("reply", cycle="m1", node="node_c", character="grace", text="hello operator")
+        lf.emit("match_end", match="m1")                                             # not generated text
+        recs = srv.call_tool("character_log_read", {})["records"]
+        assert [(r["kind"], r["character"]) for r in recs] == [
+            ("turn", "grace"), ("turn", "van_hohenheim"), ("reply", "grace")]
+        assert recs[0]["text"] == long_text and len(long_text) > MAX_TEXT_CHARS     # whole, not cut
+        assert "raw" not in recs[0] and "thought" not in recs[0]
+        srv.call_tool("character_log_configure", {"characters": ["*"], "raw": True, "thoughts": True})
+        lf.turn("m2", {**entry, "node": "node_a", "character": "fool_of_the_endless"})
+        r = srv.call_tool("character_log_read", {"characters": ["a"]})["records"]
+        assert len(r) == 1 and r[0]["raw"].startswith("RAW") and r[0]["thought"] == "private line"
+        assert srv.call_tool("character_log_read", {"match": "m1", "limit": 1})["records"][0]["kind"] == "reply"
+        assert srv.call_tool("character_log_read", {"since": "2999-01-01T00:00:00Z"})["count"] == 0
+        with open(feedp, encoding="utf-8") as fh:
+            assert len(fh.readlines()) == 7                                        # the feed still gets all
+        srv.call_tool("character_log_configure", {"enabled": False})
+        lf.turn("m3", entry)
+        assert srv.call_tool("character_log_read", {"match": "m3"})["count"] == 0
+    finally:
+        shutil.rmtree(logd, ignore_errors=True)
+    ok("8 MCP loop + log tools: run_character_loop maps arguments to the loop, runs in the background "
+       "(status answers meanwhile, one run at a time, failures reported); verbose logging keeps the "
+       "whole generated text of all or chosen characters (ids or slots), raw/thoughts on request")
+
+
 def main():
     test_contract()
     test_server_speech()
@@ -276,6 +372,7 @@ def main():
     test_fallback()
     test_skill_cards()
     test_source_skill_cards()
+    test_loop_and_log_tools()
     print(f"\nALL {len(PASSED)} HOAH CHECKS PASSED")
     return 0
 

@@ -308,7 +308,12 @@ card turn by turn (`scripts/run_character_match.py`; which slots meet in
   0.34) plays the Thompson-chosen kind nearest a 0.5 deal rate, built on the
   new situation by adding the skill's lever as an issue; credit 1 / 0.5 / 0
   updates it. `--hoah-rows` writes those cards as `skill_seed` rows. No scoring
-  math changes.
+  math changes. **The loop over MCP:** the same server offers
+  `run_character_loop` (calls `run_character_match.run`, same rules, background
+  thread, `character_loop_status`) and verbose character logging
+  (`character_log_configure` / `character_log_read`: whole generated text of
+  all or chosen characters, `experiments/live/character_log.jsonl`).
+  `scripts/hoah_call.py <tool> key=value` calls any tool from a terminal.
   *Check:* `python emomas/hoah/selftest.py`.
 - **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
   networks and keys. The character is swappable: `characters/<id>/character.md`

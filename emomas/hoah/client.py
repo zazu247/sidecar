@@ -55,7 +55,10 @@ class InProcessHoahClient:
         return resp["result"]
 
     def call(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return tool_payload(self._rpc("tools/call", {"name": TOOL_NAME, "arguments": args}))
+        return self.call_tool(TOOL_NAME, args)
+
+    def call_tool(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        return tool_payload(self._rpc("tools/call", {"name": name, "arguments": args}))
 
     def close(self) -> None:
         pass
@@ -127,7 +130,10 @@ class StdioHoahClient:
             return msg.get("result") or {}
 
     def call(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return tool_payload(self._rpc("tools/call", {"name": TOOL_NAME, "arguments": args}))
+        return self.call_tool(TOOL_NAME, args)
+
+    def call_tool(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        return tool_payload(self._rpc("tools/call", {"name": name, "arguments": args}))
 
     def close(self) -> None:
         p = getattr(self, "proc", None)

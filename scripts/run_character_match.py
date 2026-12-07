@@ -47,6 +47,7 @@ from character.llm import StatelessChat  # noqa: E402
 from character.manipulation import load_theta  # noqa: E402
 from character.match import Side, play_match, trace_markdown  # noqa: E402
 from character.retriever import Retriever  # noqa: E402
+from hoah.charlog import LoggingFeed  # noqa: E402
 from hoah.client import make_client  # noqa: E402
 from hoah.source import HoahSituationSource, emotional_query  # noqa: E402
 
@@ -251,7 +252,12 @@ def print_turn(e) -> None:
           f"     notes: {notes}\n     {e['text'][:300]!r}", flush=True)
 
 
-def main(argv) -> int:
+def run(argv, say=print, hoah_client=None, chat=None, embedder=None, quiet: bool = False) -> dict:
+    """The character loop as a function (the CLI and the HOAH MCP tool
+    `run_character_loop` both call it). Returns {code, stamp, matches, summary,
+    out_dir}. `say` takes every progress line (the MCP server sends them to
+    stderr, never stdout); `hoah_client` reuses an open HOAH client; `chat` and
+    `embedder` replace the model servers (tests)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--pairs", default="",
                     help="e.g. 'c-b,b-a' (first-named opens as creditor); default: schedule.PAIRINGS")
@@ -295,29 +301,30 @@ def main(argv) -> int:
     cast = read_slots(ROOT)
     for s in SLOTS:
         cast[s] = getattr(a, f"slot_{s[-1]}") or cast[s]
-    print("cast: " + ", ".join(f"{s}={cast[s]}" for s in SLOTS), flush=True)
+    say("cast: " + ", ".join(f"{s}={cast[s]}" for s in SLOTS), flush=True)
 
-    embedder = make_embedder(allow_fallback=not a.no_fallback)
+    embedder = embedder or make_embedder(allow_fallback=not a.no_fallback)
     if a.build_only:
         for node in SLOTS:
             r = Retriever.build(Character.for_slot(node, ROOT, cast[node]), embedder)
-            print(f"[{node}] {cast[node]}: built {len(r.notes)} chunks with {embedder.id}")
-        return 0
+            say(f"[{node}] {cast[node]}: built {len(r.notes)} chunks with {embedder.id}")
+        return {"code": 0, "stamp": None, "matches": 0, "summary": [], "out_dir": OUT}
 
     theta = load_theta()
     if a.source in ("cards", "hoah"):
         cards = cardlib.load_all()
         if a.card and a.card not in cards:
-            print(f"unknown card {a.card!r}; known: {', '.join(sorted(cards))}")
-            return 2
+            say(f"unknown card {a.card!r}; known: {', '.join(sorted(cards))}")
+            return {"code": 2, "stamp": None, "matches": 0, "summary": [], "out_dir": OUT,
+                    "error": f"unknown card {a.card!r}"}
     else:
         from utils.preprocessing import preprocess_debt_scenarios
         scenarios = preprocess_debt_scenarios(os.path.join(EMOMAS, "data", "credit_recovery_scenarios.csv"),
                                               n_scenarios=a.scenarios)
     pairings = schedule.parse_pairs(a.pairs) if a.pairs else schedule.PAIRINGS
-    chat = StatelessChat()
+    chat = chat or StatelessChat()
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    feed = NullFeed(stamp) if a.no_feed else Feed(stamp)
+    feed = LoggingFeed(NullFeed(stamp) if a.no_feed else Feed(stamp))   # + verbose character log
     feed.emit("run_start", source="character_match", cast=cast,
               pairs=[list(p) for p in pairings], laps=a.rounds)
     hoah, client = None, None
@@ -325,34 +332,40 @@ def main(argv) -> int:
         from hoah.contract import HoahError
         from hoah.source import SKILL_MIX
         try:
-            client = make_client(a.hoah_cmd, timeout=a.hoah_timeout)
+            client = hoah_client or make_client(a.hoah_cmd, timeout=a.hoah_timeout)
         except HoahError as e:
             if a.hoah_strict:
                 raise
-            print(f"[hoah] could not start HOAH ({e}); every match falls back to the card library")
+            say(f"[hoah] could not start HOAH ({e}); every match falls back to the card library")
             client = _NoHoah(str(e))
         hoah = HoahSituationSource(client, cards, cardlib.read_queues(), DRAWS, fallback=not a.hoah_strict,
                                    skill_cards=a.skill_cards,
                                    mix=SKILL_MIX if a.skill_mix is None else a.skill_mix,
-                                   export_rows=a.hoah_rows)
-        print(f"situations: HOAH via {client.id}" + (" + skill cards" if a.skill_cards else ""))
+                                   export_rows=a.hoah_rows, log=say)
+        say(f"situations: HOAH via {client.id}" + (" + skill cards" if a.skill_cards else ""))
     try:
         if a.source in ("cards", "hoah"):
             summary = run_card_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, cards,
                                         chat, embedder, theta, a.k, a.rebuild, OUT, stamp,
                                         force_card=a.card, max_turns=a.max_turns,
-                                        on_turn=print_turn, feed=feed, hoah=hoah, hoah_query=a.hoah_query)
+                                        on_turn=None if quiet else print_turn, quiet=quiet, feed=feed,
+                                        hoah=hoah, hoah_query=a.hoah_query)
         else:
             summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
                                    chat, embedder, theta, a.k, a.rebuild, a.max_turns or 8, OUT, stamp,
-                                   on_turn=print_turn, feed=feed)
+                                   on_turn=None if quiet else print_turn, quiet=quiet, feed=feed)
     finally:
         feed.emit("run_end", source="character_match")
-        if client is not None:
+        if client is not None and client is not hoah_client:
             client.close()
-    print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
-                      "matches": len(summary)}, indent=1))
-    return 0
+    say(json.dumps({"chat_erase_calls": chat.cache.erase_count if getattr(chat, "cache", None) else 0,
+                    "matches": len(summary)}, indent=1))
+    return {"code": 0, "stamp": stamp, "matches": len(summary), "summary": summary, "out_dir": OUT}
+
+
+def main(argv) -> int:
+    return run(argv)["code"]
+
 
 
 if __name__ == "__main__":
