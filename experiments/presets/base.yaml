@@ -14,14 +14,19 @@ slots:                     # which character sits in which slot for this run
   c: grace                 # the CBACBA loop starts and ends with C
 
 match:
-  # One-way loop (Addi's rule): C->B, B->A, A->C; the first-named slot opens.
+  # Ring mode (Addi, 2026-12-07): one round = ONE three-way negotiation; the
+  # speaker rotates C->B->A->C every turn and each runs the full turn pipeline.
+  # The first slot of the ring opens and draws the round's three-sided card.
+  mode: ring               # pairwise = the old round of three matches (pairs below)
+  ring: "c,b,a"            # speaking order
+  # Pairwise mode only: C->B, B->A, A->C; the first-named slot opens.
   # "rounds" = rounds of the loop; each match draws a fresh situation card from
   # the opener's own queue (emomas/data/cards/queues.yaml), so no round replays.
   pairs: "c-b,b-a,a-c"
   rounds: 1
   swap: false              # true would replay each pair with roles reversed (breaks the rule)
   scenarios: 1
-  max_turns: 8
+  max_turns: 8             # ring mode rounds it up to 9 (a multiple of 3: equal turns per side)
   k: 3                     # retrieval depth; 0 = retrieval OFF (no notes retrieved)
 
 hoah:                      # where each match's situation comes from (Addi, 2026-12-07)

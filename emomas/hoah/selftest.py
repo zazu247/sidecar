@@ -60,13 +60,15 @@ def test_contract():
     assert check_arguments(good)["output"] == "speech"
     for bad in ({**good, "slot": "node_d"}, {**good, "draw": -1}, {**good, "draw": True},
                 {**good, "query": ""}, {**good, "query": "x" * 501}, {**good, "output": "video"},
-                {**good, "tier": 4}, {**good, "extra": 1}, {"slot": "node_a", "draw": 0}):
+                {**good, "tier": 4}, {**good, "extra": 1}, {"slot": "node_a", "draw": 0},
+                {**good, "parties": 4}, {**good, "parties": True}):
         _raises(HoahError, check_arguments, bad)
     for c in CARDS.values():                     # every library card round-trips through the payload
         back = cl.parse_card(card_to_dict(c))
         assert cl.validate_card(back) == [] and card_to_dict(back) == card_to_dict(c), c.id
-    ok("1 HOAH contract: query + slot + draw required, output speech|packets; bad arguments refused; "
-       "every library card round-trips through the payload schema")
+    assert check_arguments(good)["parties"] == 2 and check_arguments({**good, "parties": 3})["parties"] == 3
+    ok("1 HOAH contract: query + slot + draw required, output speech|packets, parties 2|3; bad arguments "
+       "refused; every library card (two- and three-sided) round-trips through the payload schema")
 
 
 def test_server_speech():
@@ -94,6 +96,12 @@ def test_server_speech():
                          "params": {"name": "HOAH", "arguments": {"query": "x", "slot": "zz", "draw": 0}}})
     assert err["result"]["isError"]
     _raises(HoahError, cl_.call, {"query": "x", "slot": "zz", "draw": 0})
+    q3 = cl.slot_queue("node_c", CARDS, parties=3)           # ring mode: three-sided situations
+    for draw in range(3):
+        r = parse_response(cl_.call({"query": "calm", "slot": "node_c", "draw": draw, "parties": 3}))
+        assert r.card.parties == 3 and r.card.id == cl.pick_card(q3, draw).id
+        assert all(s.role in r.speech["text"] for s in r.card.sides.values())
+    assert parse_response(cl_.call({"query": "calm", "slot": "node_c", "draw": 0})).card.parties == 2
     ok("2 HOAH speech: serves each slot's own queue in library order with 1-2 skills; the query's "
        "emotion sets the register; no secret, brief, walk-away or clock cost is spoken")
 
@@ -185,7 +193,11 @@ def test_fallback():
 
 def test_skill_cards():
     built = 0
-    for c in CARDS.values():
+    pair_cards = [c for c in CARDS.values() if c.parties == 2]
+    ring_cards = [c for c in CARDS.values() if c.parties == 3]
+    assert ring_cards
+    _raises(cl.CardError, build_skill_card, ring_cards[0], SKILLS[0])     # ring: no skill cards
+    for c in pair_cards:
         for s in SKILLS:
             k = build_skill_card(c, s)
             built += 1
@@ -193,7 +205,7 @@ def test_skill_cards():
             for side in k.sides.values():
                 assert sum(max(v) for v in side.points.values()) == 100
             assert k.issues[-1].name == s.lever and k.world == c.world
-    assert built == len(CARDS) * len(SKILLS)
+    assert built == len(pair_cards) * len(SKILLS)
     full = cl.parse_card(card_to_dict(CARDS["debt_01"]))
     full.issues = full.issues + [cl.Issue("extra", "an extra term both sides argue about", ["no", "yes"])]
     _raises(cl.CardError, build_skill_card, full, SKILLS[0])                  # 5 issues: no room
@@ -282,7 +294,11 @@ def test_loop_and_log_tools():
                       "max_turns": 6, "strict": True}) == [
         "--rounds", "2", "--hoah-query", "calm", "--skill-cards", "--skill-mix", "0.5", "--hoah-strict",
         "--max-turns", "6", "--slot_a", "grace"]
-    for bad in ({"rounds": 0}, {"rounds": "2"}, {"skill_mix": 2}, {"source": "web"}, {"oops": 1}):
+    assert loop_argv({"mode": "pairwise"}) == ["--mode", "pairwise"]
+    assert loop_argv({"pairs": "c-b"}) == ["--mode", "pairwise", "--pairs", "c-b"]
+    assert loop_argv({"ring": "c,a,b"}) == ["--ring", "c,a,b"]
+    for bad in ({"rounds": 0}, {"rounds": "2"}, {"skill_mix": 2}, {"source": "web"}, {"oops": 1},
+                {"mode": "star"}):
         _raises(ValueError, loop_argv, bad)
 
     gate = threading.Event()

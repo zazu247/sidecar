@@ -64,7 +64,7 @@ def speech(card: Card, query: str, skills: Sequence[Dict[str, Any]] = ()) -> Dic
               for i in card.issues]
     parts = [OPENERS[em["emotion"]], f"{card.title}.", card.world,
              f"What has to be settled: {_join(issues)}.",
-             f"The {card.sides['opener'].role} and the {card.sides['responder'].role} "
+             f"The {_join([card.sides[k].role for k in card.keys])} "
              f"have {card.turns} turns to reach a deal."]
     levers = [str(s.get("lever", "")).rstrip(".") for s in skills if s.get("lever")]
     if levers:

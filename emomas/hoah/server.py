@@ -80,9 +80,9 @@ class LibraryBackend:
 
     def situation(self, slot: str, draw: int, tier: Optional[int] = None,
                   exclude: Optional[List[str]] = None, query: str = "neutral",
-                  output: str = "speech") -> Dict[str, Any]:
+                  output: str = "speech", parties: int = 2) -> Dict[str, Any]:
         try:
-            queue = cardlib.slot_queue(slot, self.cards, self.queues, tier=tier)
+            queue = cardlib.slot_queue(slot, self.cards, self.queues, tier=tier, parties=parties)
         except cardlib.CardError as e:
             raise HoahError(str(e)) from e
         ex = set(exclude or [])
@@ -193,8 +193,9 @@ class HoahServer:
     def call(self, args: Dict[str, Any]) -> Dict[str, Any]:
         """The HOAH tool."""
         a = check_arguments(args)
+        kw = {"parties": a["parties"]} if a["parties"] != 2 else {}
         return self.backend.situation(a["slot"], a["draw"], a["tier"], a["exclude"],
-                                      a["query"], a["output"])
+                                      a["query"], a["output"], **kw)
 
     def call_tool(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         from .loop import LOOP_SCHEMA, STATUS_SCHEMA, LoopError

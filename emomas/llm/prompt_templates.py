@@ -150,6 +150,66 @@ WALK   - you walk away for good
 Write nothing after that line."""
 
     @staticmethod
+    def get_ring_prompt(card, side_key: str, turn: int, turn_limit: int, timeline,
+                        emotion: Dict[str, Any], evaluation: str, table: str,
+                        next_speaker: str) -> str:
+        """Ring mode: one three-sided card, three speakers in turn (ring_match.py).
+        Same shape as get_card_prompt; the rules name both other sides and the
+        offer on the table, because a deal needs all three."""
+        me = card.sides[side_key]
+        others = card.others(side_key)
+        points = []
+        for i in card.issues:
+            opts = ", ".join(f"{i.label(j)} = {me.points[i.key][j]:g}" for j in range(len(i.options)))
+            points.append(f"- {i.key} ({i.name}): {opts}")
+        issues = "\n".join(
+            f"- {i.key}: {i.name}. Options: {', '.join(i.label(j) for j in range(len(i.options)))}"
+            for i in card.issues)
+        felt = PromptTemplates.FELT_EMOTION.get(emotion.get("emotion"), "")
+        dialog = "\n".join(timeline) if timeline else "Nothing has been said yet. You speak first."
+        example = "; ".join(f"{i.key}={i.label(0)}" for i in card.issues)
+        them = " and the ".join(o.role for o in others)
+        return f"""You have been handed a role in this situation. Play it as yourself: your own voice, your own values, your own way of seeing people.
+
+## Your role: {me.role} (private, only you know this)
+{me.brief}
+Only you know this: {me.secret}
+If you walk away: {me.walk_away}
+The clock: {me.clock_cost}
+
+## What a deal is worth to you (private points)
+{chr(10).join(points)}
+A deal is one option on every issue; its worth to you is the sum of your points. Your best possible deal is 100. You need at least {me.reservation:g} points; anything less is worse than walking away. A realistic best for you is about {me.aim:g}. The other two sides each have their own points table, which you cannot see.
+
+## What all three sides know
+{card.title}. {card.world}
+You are the {me.role}; you are talking with the {them}. Three sides take turns to speak, always in the same order; after you, the {next_speaker} speaks.
+Issues on the table:
+{issues}
+A deal needs all three sides: it is settled when the other two have both accepted the same offer. A new offer replaces the one on the table and clears every acceptance. If any side walks away, there is no deal for anyone.
+Turn {turn} of {turn_limit}. When the turns run out without a deal, all three sides walk away with nothing.
+
+## On the table now
+{table}
+
+## The conversation so far
+{dialog}
+
+{evaluation}
+
+## How you feel right now
+{felt}
+
+Speak as yourself, in 2 to 5 sentences. Say what you think and what you want, and let the feeling show. You may speak to either side or to both. You may say anything you choose.
+
+End your reply with exactly one final line, on its own, in one of these forms:
+OFFER: {example}   - a full package: every issue, one option each
+OFFER: none   - you are not making an offer this turn
+ACCEPT   - you accept the offer on the table exactly as stated
+WALK   - you walk away for good, and the negotiation ends for all three
+Write nothing after that line."""
+
+    @staticmethod
     def dialog_history(history, last_n: int = 6, max_chars: int = 300) -> str:
         """The last few lines of the dialog, as text, for a role's prompt.
         history: [(speaker, text)] with speaker 'seller' (creditor side) or

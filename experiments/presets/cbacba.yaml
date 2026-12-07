@@ -1,4 +1,6 @@
-# Inherits base.yaml. The loop: the ring is walked one way only, C -> B -> A,
+# Inherits base.yaml, but PAIRWISE (the base default is ring mode: one three-way
+# negotiation per round, Addi 2026-12-07). This preset keeps the old round of
+# three two-party matches. The loop: the ring is walked one way only, C -> B -> A,
 # one round per run: C vs B, B vs A, A vs C (3 matches, 3 fresh cards). Addi,
 # 2026-12-06: "no lap 2. ever. one round is the same 3 people talking in the
 # same order, forever." No role swap; nothing flows back the other way. The
@@ -10,6 +12,7 @@ slots:
   b: van_hohenheim
   c: grace
 match:
+  mode: pairwise
   pairs: "c-b,b-a,a-c"
   rounds: 1                # one round; Addi 2026-12-06: no lap 2, ever
   swap: false

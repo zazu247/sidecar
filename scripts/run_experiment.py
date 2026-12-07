@@ -117,6 +117,11 @@ def validate(cfg: Dict[str, Any]) -> None:
             errs.append(f"match.{k} must be a non-negative integer; got {m.get(k)!r}")
     if not isinstance(m.get("pairs"), str) or not m["pairs"].strip():
         errs.append("match.pairs must be a string like 'a-b,b-c'")
+    if m.get("mode") not in (None, "ring", "pairwise"):
+        errs.append(f"match.mode must be ring or pairwise; got {m.get('mode')!r}")
+    if m.get("ring") is not None and (not isinstance(m["ring"], str) or len(
+            {p.strip() for p in m["ring"].replace("-", ",").split(",") if p.strip()}) != 3):
+        errs.append("match.ring must name three different slots, like 'c,b,a'")
     for name in ("chat", "embed"):
         srv = cfg["servers"].get(name)
         if not isinstance(srv, dict):
@@ -256,6 +261,10 @@ def match_args(cfg: Dict[str, Any], seed_supported: bool) -> List[str]:
         args += [f"--slot_{s}", cfg["slots"][s]]
     if m.get("swap"):
         args.append("--swap")
+    if m.get("mode"):
+        args += ["--mode", m["mode"]]
+    if m.get("ring"):
+        args += ["--ring", m["ring"]]
     if cfg["run"].get("reset_at_start"):
         args.append("--rebuild")
     if seed_supported and cfg["run"].get("seed") is not None:
