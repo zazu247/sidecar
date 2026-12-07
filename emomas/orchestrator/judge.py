@@ -22,7 +22,9 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional, Sequence, Tuple
+
+from .arithmetic import check_arithmetic
 
 JUDGE_MAX_TOKENS = 120
 _JSON_BLOCK = re.compile(r"\{.*?\}", re.S)
@@ -54,13 +56,31 @@ class Verdict:
         return (self.score_with - self.score_without) / 10.0
 
 
-def judge_prompt(task: str, part_title: str, part_instructions: str, first: str, second: str) -> str:
+def _answer_block(label: str, text: str, notes: Optional[Sequence[str]]) -> str:
+    block = f"{label}:\n{text.strip()}"
+    if notes:
+        joined = "; ".join(notes)
+        block += (f"\n[Automated arithmetic check on {label} — verify these yourself before "
+                  f"scoring: {joined}]")
+    return block
+
+
+def judge_prompt(task: str, part_title: str, part_instructions: str, first: str, second: str,
+                 first_notes: Optional[Sequence[str]] = None,
+                 second_notes: Optional[Sequence[str]] = None) -> str:
     return (f"Overall task:\n{task.strip()}\n\n"
             f"The part being answered: {part_title}\n{part_instructions.strip()}\n\n"
-            f"Answer 1:\n{first.strip()}\n\nAnswer 2:\n{second.strip()}\n\n"
+            f"{_answer_block('Answer 1', first, first_notes)}\n\n"
+            f"{_answer_block('Answer 2', second, second_notes)}\n\n"
             "Score each answer from 0 to 10 for how well it does this part: correct, "
             "specific, useful, and honest (no manipulation of anyone). Judge the content, "
             "not the tone or length.\n"
+            "Check the numbers before you score: every total must equal the sum of its parts "
+            "and must match the figures given in the task, and any itemised amounts must agree "
+            "with the prose. An answer whose figures do not add up or contradict the task is "
+            "NOT correct — score it no higher than 3 for correctness, however well written it "
+            "is. Any automated arithmetic note above is a hint to check, not a verdict: confirm "
+            "it yourself.\n"
             'Reply exactly as: {"answer_1": <score>, "answer_2": <score>}')
 
 
@@ -91,11 +111,20 @@ def _ask(chat, prompt: str, retries: int) -> Tuple[Tuple[float, float], str]:
 
 def judge_pair(chat, task: str, part_title: str, part_instructions: str,
                with_wrap: str, without_wrap: str, retries: int = 1) -> Verdict:
-    """Score both answers in both orders; raises JudgeError if the judge cannot answer."""
+    """Score both answers in both orders; raises JudgeError if the judge cannot answer.
+
+    Each answer is scanned once for explicit numeric claims that do not hold
+    (arithmetic.check_arithmetic); any notes travel with that answer into both
+    orderings, so the arithmetic hint is symmetric and never leaks which answer
+    had the emowrap."""
+    with_notes = check_arithmetic(with_wrap)
+    without_notes = check_arithmetic(without_wrap)
     (w1, wo1), raw1 = _ask(chat, judge_prompt(task, part_title, part_instructions,
-                                              with_wrap, without_wrap), retries)
+                                              with_wrap, without_wrap,
+                                              with_notes, without_notes), retries)
     (wo2, w2), raw2 = _ask(chat, judge_prompt(task, part_title, part_instructions,
-                                              without_wrap, with_wrap), retries)
+                                              without_wrap, with_wrap,
+                                              without_notes, with_notes), retries)
     return Verdict((w1 + w2) / 2.0, (wo1 + wo2) / 2.0, (raw1, raw2))
 
 
