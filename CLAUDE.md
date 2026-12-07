@@ -365,6 +365,13 @@ state folder, and the orchestrator (like the verifier) sits outside the pods.
   paired baseline, 2026-12-06). Each character sees only the task and its own
   part; a neutral call merges the three answers. `run.reset_at_start` does not
   touch the effect ledgers.
+  Measurement switches (PR 2 review; all off by default, `orchestrator/config.py`,
+  `--preset orchestrator_measured`): neutral rewrite before judging, blindness
+  check, A/A noise pairs and measured noise, samples per arm, and leaving out
+  (or separately modelling) rows measured with operator messages or a fallback
+  category. Ledger rows always record message/note counts, `finish_reason` per
+  arm and UTC time. Inbox reads skip a half-written line; delivery takes a lock
+  file so two runs cannot deliver one message twice.
 - *Check:* `python emomas/orchestrator/selftest.py` and test 12 of
   `python emomas/character/selftest.py`.
 

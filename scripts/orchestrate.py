@@ -15,6 +15,13 @@ stopped afterwards (servers.manage: false only checks). The cast is the
 preset's slots. Learned state is never reset here; the effect ledgers live in
 mem_banks/<slot>/<character>/orchestrator_effects.jsonl.
 
+Measurement switches (PR 2 review fixes; all off by default, see
+emomas/orchestrator/config.py): --preset orchestrator_measured turns on the
+neutral rewrite, blindness check, A/A noise pairs, measured noise and the
+operator-message exclusion; single switches with --set orchestrator.<name>=...
+--effects also prints the diagnostics: measured noise, how often the judge
+could tell the persona apart, truncation per arm.
+
 Output: experiments/results/orchestrator/<task_id>/result.json and result.md.
 Follow it live with `python scripts/listen.py`.
 """
@@ -35,27 +42,53 @@ sys.path[:0] = [os.path.join(ROOT, "emomas"), ROOT, os.path.join(ROOT, "scripts"
 import run_experiment as rx  # noqa: E402
 from character.character import SLOTS, Character  # noqa: E402
 from character.feed import Feed, NullFeed  # noqa: E402
-from orchestrator import Agent, EffectLedger, Orchestrator  # noqa: E402
+from orchestrator import (Agent, ConfigError, EffectLedger, MeasureConfig, Orchestrator,  # noqa: E402
+                          diagnostics)
+from orchestrator.effects import NOISE_VAR, measured_noise_var  # noqa: E402
 from orchestrator.planner import PlanError  # noqa: E402
 
 OUT = os.path.join(rx.RESULTS, "orchestrator")
+
+
+def measure_from(cfg: Dict) -> MeasureConfig:
+    return MeasureConfig.from_dict(cfg.get("orchestrator"))
 
 
 def cast_from(cfg: Dict) -> Dict[str, str]:
     return {f"node_{s}": cfg["slots"][s] for s in rx.SLOT_KEYS}
 
 
-def print_effects(cast: Dict[str, str]) -> None:
+def print_effects(cast: Dict[str, str], measure: MeasureConfig) -> None:
+    ledgers = [EffectLedger(Character.for_slot(slot, ROOT, cast[slot])) for slot in SLOTS]
+    noise = NOISE_VAR
+    if measure.noise == "measured":
+        noise = measured_noise_var(r for led in ledgers for r in led.records())[0]
     print("Emowrap effect per character (judge points / 10; + helps, - hurts):")
-    for slot in SLOTS:
-        ch = Character.for_slot(slot, ROOT, cast[slot])
-        summary = EffectLedger(ch).summary()
+    print(f"switches: {measure.as_dict()}")
+    for slot, led in zip(SLOTS, ledgers):
+        ch = led.character
+        summary = led.summary(measure, noise)
         print(f"\n{slot} {ch.character_id}:")
         for cat, p in summary.items():
             if p["n"] == 0 and cat == "all":
                 print("  no parts measured yet")
                 continue
             print(f"  {cat:14} mean {p['mean']:+.3f}  sd {p['sd']:.3f}  over {p['n']} part(s)")
+    d = diagnostics(ledgers)
+    nz, bl, tr = d["noise"], d["blindness"], d["truncated"]
+    print("\nHow far to trust these numbers:")
+    print(f"  noise: {nz['aa_pairs']} A/A pair(s); "
+          + (f"measured sd {nz['sd']:.3f} per part" if nz["measured"]
+             else f"too few to measure, assumed sd {nz['fixed_var'] ** 0.5:.3f}"))
+    if bl["checks"]:
+        print(f"  blindness: judge spotted the persona in {bl['persona_guessed']:.0%} of "
+              f"{bl['checks']} check(s) (50% = blind)")
+    else:
+        print("  blindness: not checked yet (orchestrator.blind_check)")
+    fmt = lambda x: "n/a" if x is None else f"{x:.0%}"  # noqa: E731
+    print(f"  cut off at max_tokens: with emowrap {fmt(tr['with'])}, without {fmt(tr['without'])}")
+    print(f"  rows with operator messages: {d['operator_rows']}; "
+          f"with a fallback category: {d['fallback_rows']}")
 
 
 def markdown(res: Dict) -> str:
@@ -112,7 +145,8 @@ def run(cfg: Dict, task: str, args) -> int:
             ch = Character.for_slot(slot, ROOT, cast[slot])
             agents.append(Agent(ch, Retriever.load(ch, embedder)))
         orch = Orchestrator(StatelessChat(), agents, feed, k=args.k,
-                            explore_weight=args.explore, seed=cfg["run"].get("seed"))
+                            explore_weight=args.explore, seed=cfg["run"].get("seed"),
+                            measure=measure_from(cfg))
         res = orch.run(task, task_id)
         with open(os.path.join(run_dir, "result.json"), "x", encoding="utf-8") as fh:
             json.dump(res, fh, indent=1, ensure_ascii=False)
@@ -145,11 +179,12 @@ def main(argv: List[str]) -> int:
     args = ap.parse_args(argv)
     try:
         cfg = rx.resolve(args.preset, args.set)
-    except rx.RunError as e:
+        measure_from(cfg)
+    except (rx.RunError, ConfigError) as e:
         print(f"[error] {e}", file=sys.stderr)
         return 2
     if args.effects:
-        print_effects(cast_from(cfg))
+        print_effects(cast_from(cfg), measure_from(cfg))
         return 0
     if args.task_file:
         with open(args.task_file, "r", encoding="utf-8") as fh:

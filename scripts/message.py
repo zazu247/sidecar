@@ -13,7 +13,9 @@ task) the character replies once, in character, and the message is added to its
 prompt for that cycle. Run `python scripts/listen.py` to hear the reply.
 
 Who sits where: the cast of the run that is going on now (or last ran), taken
-from the live feed, else slots.yaml. --slot-file-only ignores the feed.
+from the live feed, else slots.yaml. --slot-file-only ignores the feed. When
+the two disagree the script says so: a message to a character that the next
+run does not seat waits in its folder until that character sits again.
 """
 
 from __future__ import annotations
@@ -64,6 +66,17 @@ def main(argv: List[str]) -> int:
     args = ap.parse_args(argv)
 
     cast = current_cast(use_feed=not args.slot_file_only)
+    if not args.slot_file_only:
+        try:
+            planned = read_slots(ROOT)
+        except Exception:                  # noqa: BLE001 - slots.yaml is only advisory here
+            planned = None
+        if planned and planned != cast:
+            diff = ", ".join(f"{s}: {cast.get(s)} now, {planned.get(s)} in slots.yaml"
+                             for s in sorted(set(cast) | set(planned)) if cast.get(s) != planned.get(s))
+            print(f"note: the latest run's cast differs from slots.yaml ({diff}); messages go to "
+                  "the latest run's cast. Use --slot-file-only to address slots.yaml instead.",
+                  file=sys.stderr)
     try:
         targets = resolve_mem_bank(ROOT, args.target or "all", cast) if (args.list or args.target) else []
         if args.list:

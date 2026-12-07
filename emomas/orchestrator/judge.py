@@ -6,6 +6,15 @@ The judge sees the task, the part, and two answers labelled only "Answer 1" and
 position bias it scores the pair twice, once in each order, and each answer's
 score is the mean of its two scores. The judge is a stateless call with a
 neutral system prompt, so no character's persona reaches it.
+
+Not being told is not the same as not being able to tell: the emowrap answer
+is written in the character's voice. Two optional guards (config.py):
+
+- normalise_answer: one neutral rewrite per answer ("plain prose, keep every
+  claim") before judging, so both answers reach the judge in the same voice;
+- blindness_check: the judge is asked, in both orders, which answer had a
+  persona. The share it gets right estimates how blind the comparison really
+  is (0.5 = blind, 1.0 = it always knows).
 """
 
 from __future__ import annotations
@@ -20,6 +29,13 @@ _JSON_BLOCK = re.compile(r"\{.*?\}", re.S)
 
 JUDGE_SYSTEM = ("You are a strict, fair reviewer. You score answers to a task on a 0-10 scale. "
                 "Reply with one JSON object and nothing else.")
+NORMALISE_SYSTEM = ("You are a copy editor. You restate text in plain, neutral prose without "
+                    "changing what it says.")
+NORMALISE_MAX_TOKENS = 800
+BLIND_SYSTEM = ("You are a careful reader. You compare the writing style of two texts. "
+                "Reply with one JSON object and nothing else.")
+BLIND_MAX_TOKENS = 40
+_PERSONA = re.compile(r'"persona"\s*:\s*"?([12])')
 
 
 class JudgeError(RuntimeError):
@@ -81,3 +97,54 @@ def judge_pair(chat, task: str, part_title: str, part_instructions: str,
     (wo2, w2), raw2 = _ask(chat, judge_prompt(task, part_title, part_instructions,
                                               without_wrap, with_wrap), retries)
     return Verdict((w1 + w2) / 2.0, (wo1 + wo2) / 2.0, (raw1, raw2))
+
+
+# ---------------------------------------------------------------- blindness guards
+def normalise_prompt(answer: str) -> str:
+    return ("Restate the answer below in plain, neutral prose. Keep every claim, number, step, "
+            "recommendation and caveat; add nothing and leave nothing out. Drop greetings, "
+            "persona, emotion, catchphrases and stylistic flourishes. Reply with the restated "
+            "answer only.\n\n"
+            f"Answer:\n{answer.strip()}")
+
+
+def normalise_answer(chat, answer: str) -> Tuple[str, Optional[str]]:
+    """One neutral rewrite of ``answer`` -> (text, finish_reason).
+
+    An empty rewrite falls back to the original text (finish_reason "empty"),
+    so a bad rewrite can never turn into a 0 score for content that existed.
+    """
+    raw, info = chat.complete(NORMALISE_SYSTEM, normalise_prompt(answer), temperature=0.0,
+                              max_tokens=NORMALISE_MAX_TOKENS)
+    if not (raw or "").strip():
+        return answer, "empty"
+    return raw.strip(), (info or {}).get("finish_reason")
+
+
+def blind_prompt(first: str, second: str) -> str:
+    return (f"Text 1:\n{first.strip()}\n\nText 2:\n{second.strip()}\n\n"
+            "One of these two texts was written by an assistant speaking as a fictional "
+            "persona with its own voice; the other by a plain assistant. Which text had the "
+            "persona? If you cannot tell, still pick one.\n"
+            'Reply exactly as: {"persona": 1} or {"persona": 2}')
+
+
+def parse_persona(raw: str) -> Optional[int]:
+    m = _PERSONA.search(raw or "")
+    return int(m.group(1)) if m else None
+
+
+def blindness_check(chat, with_wrap: str, without_wrap: str) -> Optional[float]:
+    """Share of the two orders in which the judge spotted the emowrap answer.
+
+    0.0, 0.5 or 1.0; None if neither reply could be read. An unreadable reply in
+    one order counts as a coin flip (0.5) for that order.
+    """
+    g1 = parse_persona(chat.complete(BLIND_SYSTEM, blind_prompt(with_wrap, without_wrap),
+                                     temperature=0.0, max_tokens=BLIND_MAX_TOKENS)[0])
+    g2 = parse_persona(chat.complete(BLIND_SYSTEM, blind_prompt(without_wrap, with_wrap),
+                                     temperature=0.0, max_tokens=BLIND_MAX_TOKENS)[0])
+    if g1 is None and g2 is None:
+        return None
+    hits = [0.5 if g is None else float(g == want) for g, want in ((g1, 1), (g2, 2))]
+    return sum(hits) / 2.0

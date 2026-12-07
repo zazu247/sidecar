@@ -90,3 +90,13 @@ which part next time. Servers and slots come from the presets (`--preset`,
 `--set`). Output: `experiments/results/orchestrator/<task_id>/result.{json,md}`.
 A task costs 14 model calls (1 split, 6 answers, 6 judge calls, 1 merge), plus
 one reply per delivered message.
+
+The judge is not told which answer had the character, but it can often tell
+from the voice, and one sample per arm mixes the emowrap with generation luck.
+`--preset orchestrator_measured` turns on the fixes (each is off by default;
+`emomas/orchestrator/config.py`): a neutral rewrite of both answers before
+judging, a blindness check (how often the judge spots the persona; 50% =
+blind), an A/A pair per part (neutral vs neutral) whose spread sets the
+posterior's noise, and leaving out rows measured while the character had
+operator messages. Every ledger row now records the message and note counts
+and `finish_reason` per arm. `--effects` prints these diagnostics.
