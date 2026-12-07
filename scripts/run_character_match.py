@@ -56,6 +56,7 @@ from character.llm import StatelessChat  # noqa: E402
 from character.manipulation import load_theta  # noqa: E402
 from character.match import Side, play_match, trace_markdown  # noqa: E402
 from character.ring_match import play_ring_match  # noqa: E402
+from character import reflection  # noqa: E402
 from character.retriever import Retriever  # noqa: E402
 from hoah.charlog import LoggingFeed  # noqa: E402
 from hoah.client import make_client  # noqa: E402
@@ -79,7 +80,7 @@ def write_new(path: str, text: str) -> None:
 
 def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenarios, chat, embedder,
                  theta, k: int, rebuild: bool, max_turns: int, out_dir: str, stamp: str,
-                 on_turn=None, quiet: bool = False, feed: Feed = None, calibrated=None) -> list:
+                 on_turn=None, quiet: bool = False, feed: Feed = None, calibrated=None, reflect=None) -> list:
     """Play every match of the schedule; one JSON + one MD per match in out_dir.
     Returns one summary row per match, in play order.
 
@@ -95,7 +96,7 @@ def run_schedule(root: str, cast: dict, pairings, laps: int, swap: bool, scenari
         for node in (cred, debt):
             if node not in sides:
                 sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say,
-                                        calibrated=calibrated)
+                                        calibrated=calibrated, reflect=reflect)
         for sc in scenarios:
             idx += 1
             mid = match_id(stamp, idx, lap, cred, debt, cast, sc["id"])
@@ -146,7 +147,7 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
                       embedder, theta, k: int, rebuild: bool, out_dir: str, stamp: str,
                       draws_dir: str = DRAWS, force_card: str = "", max_turns=None,
                       on_turn=None, quiet: bool = False, feed: Feed = None,
-                      hoah: HoahSituationSource = None, hoah_query: str = "", calibrated=None) -> list:
+                      hoah: HoahSituationSource = None, hoah_query: str = "", calibrated=None, reflect=None) -> list:
     """Situation-card matches. Each match draws the next situation for the
     OPENER's own queue and records the draw, so every match of every round, in
     this run and the next, meets a new situation: from HOAH when `hoah` is given
@@ -163,7 +164,7 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
         for node in (op, rs):
             if node not in sides:
                 sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say,
-                                        calibrated=calibrated)
+                                        calibrated=calibrated, reflect=reflect)
         hinfo = None
         if force_card:
             card = cards[force_card]
@@ -235,7 +236,7 @@ def run_ring_schedule(root: str, cast: dict, order, rounds: int, cards: dict, ch
                       k: int, rebuild: bool, out_dir: str, stamp: str, draws_dir: str = DRAWS,
                       force_card: str = "", max_turns=None, on_turn=None, quiet: bool = False,
                       feed: Feed = None, hoah: HoahSituationSource = None, hoah_query: str = "",
-                      calibrated=None) -> list:
+                      calibrated=None, reflect=None) -> list:
     """Ring mode: each round is ONE three-sided situation, the speaker rotating
     around `order` (default C, B, A) every turn (character/ring_match.py). The
     first slot opens and draws the round's card: from HOAH (parties=3; library
@@ -253,7 +254,7 @@ def run_ring_schedule(root: str, cast: dict, order, rounds: int, cards: dict, ch
         for node in ring:
             if node not in sides:
                 sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say,
-                                        calibrated=calibrated)
+                                        calibrated=calibrated, reflect=reflect)
         hinfo = None
         if force_card:
             card = cards[force_card]
@@ -335,7 +336,7 @@ class _NoHoah:
 
 
 def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool, root: str = ROOT,
-              say=print, calibrated=None) -> Side:
+              say=print, calibrated=None, reflect=None) -> Side:
     from models.bayesian_multiagent import BayesianTransitionModel
     ch = Character.for_slot(node, root, cid)
     # calibrated=None keeps the env default (OFF); character matches pass True so
@@ -346,7 +347,13 @@ def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool, root:
     ret = Retriever.build(ch, embedder) if rebuild else Retriever.load(ch, embedder)
     say(f"[{node}] {ch.character_id} v{ch.version} ({ch.spec['status']}) index: {len(ret.notes)} chunks ({embedder.id}); "
           f"emotion model {'loaded' if loaded else 'fresh'}", flush=True)
-    return Side(ch, model, ret, theta=theta, k=k)
+    # private reflections -> this character's own LightMem (character/reflection.py);
+    # reflect=None follows EMOMAS_REFLECTION_MEMORY (default on)
+    refl = reflection.open_for(ch, embedder, reflect)
+    if refl is not None:
+        say(f"[{node}] {ch.character_id} reflection memory: {len(refl)} entries, clock {refl.turns} turns",
+            flush=True)
+    return Side(ch, model, ret, theta=theta, k=k, reflections=refl)
 
 
 def print_turn(e) -> None:
@@ -413,6 +420,10 @@ def run(argv, say=print, hoah_client=None, chat=None, embedder=None, quiet: bool
                     help="use outcome-calibrated proper scoring + CPU coherence distiller for each "
                          "character's EmoMAS (default on for character matches; --no-calibrated for the "
                          "paper's agreement-based weighting)")
+    ap.add_argument("--reflection-memory", action=argparse.BooleanOptionalAction, default=None,
+                    help="keep each character's private per-turn and per-match reflections in its own "
+                         "LightMem and recall them on later turns (default on; EMOMAS_REFLECTION_MEMORY=0 "
+                         "or --no-reflection-memory turns it off)")
     for s in SLOTS:
         ap.add_argument(f"--slot_{s[-1]}", metavar="CHARACTER_ID",
                         help=f"put this character in {s} for this run (default: slots.yaml)")
@@ -462,7 +473,7 @@ def run(argv, say=print, hoah_client=None, chat=None, embedder=None, quiet: bool
     feed.emit("run_start", source="character_match", cast=cast,
               mode="ring" if ring_mode else "pairwise",
               **({"ring": list(ring)} if ring_mode else {"pairs": [list(p) for p in pairings]}),
-              laps=a.rounds, calibrated=a.calibrated)
+              laps=a.rounds, calibrated=a.calibrated, reflect=a.reflection_memory)
     hoah, client = None, None
     if a.source == "hoah" and not a.card:
         from hoah.contract import HoahError
@@ -486,18 +497,18 @@ def run(argv, say=print, hoah_client=None, chat=None, embedder=None, quiet: bool
             summary = run_ring_schedule(ROOT, cast, ring, a.rounds, cards, chat, embedder, theta, a.k,
                                         a.rebuild, OUT, stamp, force_card=a.card, max_turns=a.max_turns,
                                         on_turn=None if quiet else print_turn, quiet=quiet, feed=feed,
-                                        hoah=hoah, hoah_query=a.hoah_query, calibrated=a.calibrated)
+                                        hoah=hoah, hoah_query=a.hoah_query, calibrated=a.calibrated, reflect=a.reflection_memory)
         elif a.source in ("cards", "hoah"):
             summary = run_card_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, cards,
                                         chat, embedder, theta, a.k, a.rebuild, OUT, stamp,
                                         force_card=a.card, max_turns=a.max_turns,
                                         on_turn=None if quiet else print_turn, quiet=quiet, feed=feed,
-                                        hoah=hoah, hoah_query=a.hoah_query, calibrated=a.calibrated)
+                                        hoah=hoah, hoah_query=a.hoah_query, calibrated=a.calibrated, reflect=a.reflection_memory)
         else:
             summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
                                    chat, embedder, theta, a.k, a.rebuild, a.max_turns or 8, OUT, stamp,
                                    on_turn=None if quiet else print_turn, quiet=quiet, feed=feed,
-                                   calibrated=a.calibrated)
+                                   calibrated=a.calibrated, reflect=a.reflection_memory)
     finally:
         feed.emit("run_end", source="character_match")
         if client is not None and client is not hoah_client:

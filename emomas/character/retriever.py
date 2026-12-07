@@ -163,10 +163,11 @@ class Retriever:
             notes = [Note(**n) for n in json.load(fh)]
         return cls(ch, embedder, notes, np.load(os.path.join(d, "vectors.npy")))
 
-    def search(self, query: str, k: int = 3) -> List[Note]:
+    def search(self, query: str, k: int = 3, qvec=None) -> List[Note]:
+        """Top-k notes; `qvec` reuses an embed_query() vector of the same query."""
         if not self.notes:
             return []
-        q = self.embedder.embed_query(query)
+        q = self.embedder.embed_query(query) if qvec is None else qvec
         scores = self.vectors @ q                     # unit vectors -> cosine similarity
         top = np.argsort(-scores)[:k]
         return [Note(self.notes[i].title, self.notes[i].text, self.notes[i].source,

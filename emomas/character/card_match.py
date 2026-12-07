@@ -36,6 +36,7 @@ from typing import Callable, Dict, List, Optional
 from llm import time_parse
 from llm.prompt_templates import PromptTemplates
 
+from . import reflection
 from .cards import Card
 from .manipulation import score_lines
 from .match import OPP_MANIP_THRESHOLD, OPP_MANIP_WINDOW, Side
@@ -182,9 +183,13 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
         query = (f"I am the {cs.role}. {card.title}: {card.world[:200]} "
                  + (f'They said: "{opp["text"][:200]}". ' if opp else "Opening move. ")
                  + f"My emotion now: {emo['emotion_name']}.")
-        notes = me.retriever.search(query, me.k)
+        # 4b. own past reflections for this moment (earlier matches only; LightMem)
+        qvec = me.retriever.embedder.embed_query(query) if me.reflections is not None else None
+        notes = me.retriever.search(query, me.k, qvec=qvec)
+        past = me.reflections.recall(query, match_id, qvec=qvec) if me.reflections is not None else []
         # 5. one stateless call
         evaluation = evaluation_line(card, cs, read, pressure, mine, theirs)
+        evaluation += reflection.render(past)
         user = PromptTemplates.get_card_prompt(
             card, key, turn, turns, timeline[-DIALOG_LINES:], emo, evaluation)
         system = me.character.system_message(notes, PAPER_ROLE[key], me.operator_messages)
@@ -215,9 +220,13 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
                  "opp_emotion": read["label"], "opp_read": read,
                  "opp_manip_read": pressure, "evaluation": evaluation,
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
+                 "recalled": [{"id": h.id, "kind": h.meta.get("kind"), "match": h.meta.get("match_id"),
+                               "score": round(h.score, 3)} for h in past],
                  "operator_messages": len(me.operator_messages),
                  "system_chars": len(system), "cache": info}
         history.append(entry)
+        if me.reflections is not None:
+            me.reflections.note_turn(card, key, entry)
         timeline.append(f"- {cs.role}: \"{' '.join(relay_text(card, entry).split())}\"")
         if on_turn:
             on_turn(entry)
@@ -242,6 +251,8 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
     result["scores"] = verifier_score(card, result, seats)
     for key, side in seats.items():
         learn(card, key, side, result)
+        if side.reflections is not None:
+            side.reflections.close_match(card, key, result)
     return result
 
 

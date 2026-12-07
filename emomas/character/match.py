@@ -113,6 +113,9 @@ class Side:
     # operator messages delivered for the current cycle (character/inbox.py);
     # set by the runner before a match and cleared after it, not by start()
     operator_messages: List[str] = field(default_factory=list)
+    # private reflections in this character's own LightMem (character/reflection.py);
+    # None = switched off. Kept across matches like the emotion model.
+    reflections: Any = None
     # per-match, reset by start()
     role: str = ""
     target: float = 0.0
