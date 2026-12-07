@@ -28,7 +28,11 @@ LOOP_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {
         "rounds": {"type": "integer", "minimum": 1, "maximum": 50,
-                   "description": "Rounds of the one-way loop (C->B, B->A, A->C); default 1."},
+                   "description": "Rounds; default 1. Ring mode: one three-way negotiation per round."},
+        "mode": {"type": "string", "enum": ["ring", "pairwise"],
+                 "description": "ring (default): one three-sided situation per round, the speaker "
+                                "rotating C->B->A->C each turn; pairwise: C->B, B->A, A->C matches."},
+        "ring": {"type": "string", "description": "One-off ring speaking order, e.g. 'c,b,a'."},
         "source": {"type": "string", "enum": ["hoah", "cards", "debt"],
                    "description": "hoah (default): situations from HOAH; cards: library; debt: old CSV."},
         "query": {"type": "string", "maxLength": 500,
@@ -39,7 +43,8 @@ LOOP_SCHEMA: Dict[str, Any] = {
         "rows": {"type": "boolean", "description": "Write skill_seed rows for skill cards."},
         "max_turns": {"type": "integer", "minimum": 2, "maximum": 40},
         "k": {"type": "integer", "minimum": 0, "maximum": 10, "description": "Notes retrieved per turn."},
-        "pairs": {"type": "string", "description": "One-off override, e.g. 'c-b'. Default: the loop."},
+        "pairs": {"type": "string",
+                  "description": "One-off pairwise override, e.g. 'c-b' (implies mode pairwise)."},
         "card": {"type": "string", "description": "One-off: play this library card in every match."},
         "slot_a": {"type": "string"}, "slot_b": {"type": "string"}, "slot_c": {"type": "string"},
         "wait": {"type": "boolean", "description": "Block until the run ends (default false)."},
@@ -82,6 +87,14 @@ def loop_argv(p: Dict[str, Any]) -> List[str]:
         return p[k]
 
     argv: List[str] = []
+    if "mode" in p:
+        if p["mode"] not in ("ring", "pairwise"):
+            raise LoopError("mode must be ring or pairwise")
+        argv += ["--mode", p["mode"]]
+    elif p.get("pairs"):
+        argv += ["--mode", "pairwise"]
+    if p.get("ring"):
+        argv += ["--ring", _str("ring", 40)]
     if "rounds" in p:
         argv += ["--rounds", _int("rounds", 1, 50)]
     if "source" in p:

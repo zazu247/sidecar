@@ -35,7 +35,7 @@ def main(argv) -> int:
             total *= len(i.options)
         z = c.zone()
         print(f"ok   {c.family:12} {c.id:16} tier {c.tier}  {len(c.issues)} issues  zone {len(z):3}/{total:<4}"
-              f" floors {c.sides['opener'].reservation:g}/{c.sides['responder'].reservation:g}"
+              f" floors {'/'.join(f'{c.sides[k].reservation:g}' for k in c.keys)}"
               f"  {c.turns} turns  {len(c.events)} events  {c.title}")
     queues = cl.read_queues()
     fams = {c.family for c in cards.values()}
@@ -49,6 +49,16 @@ def main(argv) -> int:
                 bad += 1
                 print(f"FAIL queues.yaml: family {f!r} is in both {seen[f]} and {slot} (a round could repeat a card)")
             seen[f] = slot
+    # ring mode (one three-way negotiation per round): the first speaker draws
+    # the round's three-sided card from its own queue
+    from character import schedule
+    first = schedule.RING[0]
+    try:
+        n3 = len(cl.slot_queue(first, cards, queues, parties=3))
+        print(f"ring: {first} opens each round; {n3} three-sided card(s) in its queue")
+    except cl.CardError as e:
+        bad += 1
+        print(f"FAIL ring: {e}")
     for f in sorted(fams - set(seen)):
         print(f"note family {f!r} is in no slot's queue")
     if a.verbose:
@@ -62,9 +72,9 @@ def main(argv) -> int:
             for i in c.issues:
                 print(f"  {i.key:18} " + ", ".join(f"{i.label(j)}={s.points[i.key][j]:g}"
                                                    for j in range(len(i.options))))
-        print("\nzone packages (opener pts / responder pts):")
+        print(f"\nzone packages ({' / '.join(k + ' pts' for k in c.keys)}):")
         for p in c.zone():
-            print(f"  {c.sides['opener'].score(p):3g} / {c.sides['responder'].score(p):3g}  {c.describe(p)}")
+            print("  " + " / ".join(f"{c.sides[k].score(p):3g}" for k in c.keys) + f"  {c.describe(p)}")
     print(f"\n{len(cards)} cards, {len(fams)} families, {bad} problem(s)")
     return 1 if bad else 0
 

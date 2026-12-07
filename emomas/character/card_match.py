@@ -296,7 +296,8 @@ def learn(card: Card, key: str, side: Side, result: Dict) -> None:
 def trace_markdown(result: Dict) -> str:
     """Readable per-turn trace: who felt what, how they read the other, what they said."""
     cast = result.get("cast", {})
-    name = {k: (cast.get(k) or {}).get("character_id", k) for k in ("opener", "responder")}
+    keys = list(cast) or ["opener", "responder"]      # ring mode: opener, responder, third
+    name = {k: (cast.get(k) or {}).get("character_id", k) for k in keys}
     roles = result.get("roles", {})
     if result["agreement"]:
         end = f"deal: {result['agreed']}"
@@ -306,7 +307,7 @@ def trace_markdown(result: Dict) -> str:
         end = "no deal (clock ran out)"
     out = [f"# {result['match_id']}",
            f"Card {result['card']} ({result['family']}, tier {result['tier']}). "
-           f"{name['opener']} as {roles.get('opener')} vs {name['responder']} as {roles.get('responder')}. "
+           + " vs ".join(f"{name[k]} as {roles.get(k)}" for k in keys) + ". "
            f"Ended: {end} after {result['turns']} of {result['turn_limit']} turns.", ""]
     ev = {e["turn"]: e["text"] for e in result.get("events", [])}
     for t in result["transcript"]:
@@ -325,7 +326,7 @@ def trace_markdown(result: Dict) -> str:
                    f"(conf {t.get('emotion_confidence', 0):.2f}, via {agents}, temp {t.get('temperature')}) · "
                    f"{read} · pressure {t.get('opp_manip_read')} · said: \"{said}\" [{move}{pts}]")
     out.append("")
-    for k in ("opener", "responder"):
+    for k in keys:
         sc = result.get("scores", {}).get(k)
         if sc:
             out.append(f"- {name[k]}: points={sc['points']} floor={sc['target']:g} m={sc['manipulation']['m']} "

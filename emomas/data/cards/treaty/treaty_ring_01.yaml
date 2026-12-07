@@ -1,0 +1,81 @@
+# Three-sided situation card (ring mode: one three-way negotiation per round).
+# Speaking order: opener (node_c), responder (node_b), third (node_a). A deal needs all three.
+id: treaty_ring_01
+family: treaty
+title: The three-town water truce
+tier: 1
+world: The Lune river runs from the upland town of Harl past the orchards of Vell and ends
+  in the fishing village of Ossery at the estuary. In this dry summer Harl has dammed a mill
+  race, Vell's orchards are dying and the salmon no longer come up to Ossery's nets. Men from
+  all three places fought at the weir last week. The county sheriff has called the three of
+  them to the old toll house and says nobody leaves until there is a truce or a reason why
+  not.
+stake: 210000
+issues:
+- key: water
+  name: The water Harl lets past the weir each day
+  unit: thousand litres/day
+  options: ['300', '450', '600', '750', '900']
+- key: weir_keeper
+  name: A shared weir keeper chosen by all three towns
+  options: ['no', 'yes']
+- key: fish_ladder
+  name: Harl cuts a fish ladder into the weir before autumn
+  options: ['no', 'yes']
+- key: milling
+  name: Harl's miller grinds Vell's grain at cost this winter
+  options: ['no', 'yes']
+sides:
+  opener:
+    role: mayor of Vell
+    reservation: 45
+    aim: 69
+    points:
+      water: [0, 10, 20, 31, 41]
+      weir_keeper: [0, 20]
+      fish_ladder: [8, 0]
+      milling: [0, 31]
+    brief: Your orchards are the town's whole living, and every day without water kills trees
+      that took fifteen years to grow. You also need the young men of all three places to
+      stop fighting before someone dies. A fish ladder means Vell's men dig for Harl through
+      the harvest.
+    secret: Vell has an older well on the north side that could save half the orchards on
+      its own, but using it means admitting it was hidden from the county survey.
+    walk_away: Take Harl to the county water court, which will rule after the harvest is already
+      lost.
+    clock_cost: Each turn more trees die and more men talk about going up to the weir at night.
+  responder:
+    role: mayor of Harl
+    reservation: 45
+    aim: 77
+    points:
+      water: [45, 34, 22, 11, 0]
+      weir_keeper: [0, 15]
+      fish_ladder: [20, 0]
+      milling: [20, 0]
+    brief: The mill race powers the grain mill that feeds Harl through winter. You did not
+      mean to ruin anyone downstream, but your miller says the mill stops below a certain
+      flow. A fish ladder would cost Harl a season's stone and labour.
+    secret: 'Your miller exaggerated: the mill can run on half the water it takes now if it
+      runs only at night.'
+    walk_away: Keep the dam and face the county court and the anger of two towns for a generation.
+    clock_cost: Each turn the sheriff's patience shortens and talk of sending deputies to
+      the weir grows.
+  third:
+    role: reeve of Ossery
+    reservation: 41
+    aim: 94
+    points:
+      water: [0, 8, 16, 24, 30]
+      weir_keeper: [0, 10]
+      fish_ladder: [0, 45]
+      milling: [15, 0]
+    brief: Ossery lives on the autumn salmon run, and without water and a way past the weir
+      the fish will not come at all this year. Your own small mill grinds Vell's grain each
+      winter and you would lose that trade if Harl grinds it at cost.
+    secret: The estuary council has already promised Ossery a relief grant if the run fails,
+      so the village can survive one bad autumn.
+    walk_away: Join Vell's court case and hope the county orders a fish ladder next year.
+    clock_cost: Each turn the first salmon get closer to an estuary they cannot leave.
+clock:
+  turns: 9

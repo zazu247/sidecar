@@ -1,0 +1,80 @@
+# Three-sided situation card (ring mode: one three-way negotiation per round).
+# Speaking order: opener (node_c), responder (node_b), third (node_a). A deal needs all three.
+id: land_ring_02
+family: land
+title: The old ferry landing
+tier: 2
+world: The ferry landing at Marne is the only flat ground on the river for two miles. The
+  ferryman's family has used it for eighty years, a boatbuilder wants it for a slipway, and
+  the town council wants a public quay. The landing's lease runs out at midsummer and the
+  council can only renew it with all three agreeing. The town has given them one meeting in
+  the harbour office.
+stake: 120000
+issues:
+- key: slipway
+  name: Width of the slipway given to the boatbuilder
+  unit: metres
+  options: ['0', '6', '12', '18']
+- key: ferry_berth
+  name: The ferry keeps its berth all year
+  options: ['no', 'yes']
+- key: public_quay
+  name: A public quay is built on the landing
+  options: ['no', 'yes']
+- key: lease_years
+  name: Length of the new lease
+  unit: years
+  options: ['5', '10', '20']
+sides:
+  opener:
+    role: ferryman of Marne
+    reservation: 48
+    aim: 70
+    points:
+      slipway: [30, 20, 10, 0]
+      ferry_berth: [0, 40]
+      public_quay: [10, 0]
+      lease_years: [0, 10, 20]
+    brief: The ferry is your family's living and has been since your grandfather's time. Without
+      a year-round berth the winter crossings stop and the ferry dies. A long lease is the
+      only thing that would let you buy a new boat.
+    secret: The ferry's engine needs replacing within two years and you cannot afford it without
+      the boatbuilder's help.
+    walk_away: Sell the ferry and the family's last boat to the county.
+    clock_cost: Each turn passengers ask whether the ferry will run next winter.
+  responder:
+    role: boatbuilder
+    reservation: 45
+    aim: 70
+    points:
+      slipway: [0, 20, 35, 50]
+      ferry_berth: [15, 0]
+      public_quay: [15, 0]
+      lease_years: [0, 10, 20]
+    brief: You have orders for three fishing boats and nowhere to launch them. Your workshop
+      is up the hill and you need the slipway to keep the yard alive. A long lease is what
+      the bank wants before it lends you money for the slipway.
+    secret: You have already been offered a launch site downriver, but it floods every spring.
+    walk_away: Take the downriver site and hope the floods are late.
+    clock_cost: Each turn the first boat sits finished in the workshop.
+  third:
+    role: harbour councillor
+    reservation: 48
+    aim: 80
+    points:
+      slipway: [20, 14, 7, 0]
+      ferry_berth: [0, 15]
+      public_quay: [0, 50]
+      lease_years: [15, 8, 0]
+    brief: The town wants a public quay where visitors can land and spend money in Marne.
+      You also need the ferry to keep running for the people on the far bank. A short lease
+      keeps the council free to change its mind.
+    secret: The county has promised money for the quay only if it is built this year.
+    walk_away: Let the lease lapse and put the landing up for public tender.
+    clock_cost: Each turn the county's offer of quay money comes closer to running out.
+clock:
+  turns: 12
+events:
+- turn: 6
+  text: The ferry misses its evening crossing because the landing is blocked by timber for
+    a new boat.

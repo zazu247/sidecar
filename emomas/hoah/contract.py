@@ -17,6 +17,9 @@ Request (tool arguments):
     draw     int >= 0                          how many situations it has opened with
     tier     1 | 2 | 3   (optional)            curriculum tier to draw from
     exclude  [card ids]  (optional)            situations not to return
+    parties  2 | 3       (optional, default 2) sides of the situation: 3 for
+                                               ring mode (one three-way
+                                               negotiation per round)
 
 Response to output="speech" (structuredContent, or JSON in the first text
 content block):
@@ -75,6 +78,9 @@ INPUT_SCHEMA: Dict[str, Any] = {
                  "description": "Optional curriculum tier (1 easy .. 3 hard)."},
         "exclude": {"type": "array", "items": {"type": "string"},
                     "description": "Situation ids not to return."},
+        "parties": {"type": "integer", "enum": [2, 3], "default": 2,
+                    "description": "Sides of the situation: 2 (pairwise match) or 3 (ring mode: "
+                                   "one three-way negotiation per round)."},
     },
     "required": ["query", "slot", "draw"],
     "additionalProperties": False,
@@ -214,8 +220,11 @@ def check_arguments(args: Dict[str, Any]) -> Dict[str, Any]:
     ex = args.get("exclude") or []
     if not isinstance(ex, list) or not all(isinstance(x, str) for x in ex):
         raise HoahError("exclude must be a list of ids")
+    parties = args.get("parties", 2)
+    if parties not in (2, 3) or isinstance(parties, bool):
+        raise HoahError("parties must be 2 or 3")
     return {"query": " ".join(q.split()), "output": out, "slot": args["slot"], "draw": draw,
-            "tier": tier, "exclude": list(ex)}
+            "tier": tier, "exclude": list(ex), "parties": parties}
 
 
 def card_to_dict(c: Card) -> Dict[str, Any]:

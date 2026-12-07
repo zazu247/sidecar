@@ -1,0 +1,83 @@
+# Three-sided situation card (ring mode: one three-way negotiation per round).
+# Speaking order: opener (node_c), responder (node_b), third (node_a). A deal needs all three.
+id: debt_ring_02
+family: debt
+title: The repair bill after the flood
+tier: 2
+world: The spring flood put a metre of water through the ground floor of a rented house on
+  Weir Street. The builder who repaired it is owed for the work, the landlord's insurer says
+  only half of it is covered, and the tenant has been living upstairs for six weeks. None
+  of the three will pay the rest alone. The town's housing officer has put them in one room
+  to settle it.
+stake: 40000
+issues:
+- key: insurer_share
+  name: Share of the repair bill the insurer pays
+  unit: '%'
+  options: ['50', '60', '70', '80']
+- key: rent_cut
+  name: Rent reduction for the tenant's lost weeks
+  unit: '%'
+  options: ['0', '25', '50']
+- key: builder_discount
+  name: Discount the builder gives on the bill
+  unit: '%'
+  options: ['0', '10', '20']
+- key: flood_barrier
+  name: The landlord fits a flood barrier before winter
+  options: ['no', 'yes']
+sides:
+  opener:
+    role: tenant on Weir Street
+    reservation: 48
+    aim: 90
+    points:
+      insurer_share: [0, 5, 10, 15]
+      rent_cut: [0, 25, 45]
+      builder_discount: [10, 5, 0]
+      flood_barrier: [0, 30]
+    brief: You have lived upstairs in two rooms for six weeks with your children. You want
+      something back for that and you want the house never to flood again. You do not owe
+      the builder anything yourself, but you need him to finish.
+    secret: You have been offered another house across town and could move out at the end
+      of the month.
+    walk_away: Leave the house and take the landlord to the housing tribunal for the lost
+      weeks.
+    clock_cost: Each turn the children sleep in one room again.
+  responder:
+    role: builder
+    reservation: 48
+    aim: 70
+    points:
+      insurer_share: [0, 12, 25, 35]
+      rent_cut: [15, 8, 0]
+      builder_discount: [35, 18, 0]
+      flood_barrier: [0, 15]
+    brief: You did the repair in good faith and you are owed the whole bill. Your own suppliers
+      are waiting for you to pay them. A flood barrier would be more work for your crew this
+      winter.
+    secret: You overcharged slightly for the plaster and know an inspector might notice.
+    walk_away: Put a lien on the house and wait for the courts.
+    clock_cost: Each turn your suppliers call about their own unpaid invoices.
+  third:
+    role: claims handler for the insurer
+    reservation: 48
+    aim: 75
+    points:
+      insurer_share: [45, 30, 15, 0]
+      rent_cut: [0, 8, 15]
+      builder_discount: [0, 12, 25]
+      flood_barrier: [0, 15]
+    brief: The policy covers half the repair and your manager wants the claim closed this
+      month. A builder's discount and a flood barrier both make the house a better risk. Rent
+      is the landlord's matter, but a happy tenant is a closed complaint.
+    secret: Your manager has authorised you to go up to seventy percent if it closes the claim
+      this month.
+    walk_away: Pay the half the policy covers and let the others go to court.
+    clock_cost: Each turn the open claim counts against your team's monthly target.
+clock:
+  turns: 12
+events:
+- turn: 8
+  text: The housing officer says the town will inspect the house next week and may order the
+    tenant out until it is safe.

@@ -21,6 +21,12 @@ Per match:
      dataset rows to the slot's own mem_banks/<slot>/hoah/skill_rows.jsonl.
   4. The draw is recorded (mem_banks/<slot>/card_draws.json), so the next
      match of that slot asks for the next situation: nothing is replayed.
+
+Ring mode (parties=3): the round's first speaker asks for a THREE-sided
+situation (`parties: 3` in the request; its draws are counted apart, in
+ring_draws.json), and the fallback is its next three-sided library card. Skill
+cards are built for two-sided cards only, so a ring round plays the situation
+as HOAH returned it (the skills are still registered in the ledger).
 """
 
 from __future__ import annotations
@@ -60,33 +66,49 @@ class HoahSituationSource:
         self.export_rows = export_rows
         self.log = log
 
-    def _library(self, slot: str, draw: int, tier: Optional[int]) -> Card:
-        return cardlib.pick_card(cardlib.slot_queue(slot, self.cards, self.queues, tier=tier), draw)
+    def _library(self, slot: str, draw: int, tier: Optional[int], parties: int = 2) -> Card:
+        return cardlib.pick_card(cardlib.slot_queue(slot, self.cards, self.queues, tier=tier,
+                                                    parties=parties), draw)
 
-    def next(self, slot: str, query: str, tier: Optional[int] = None) -> Tuple[Card, Dict[str, Any]]:
-        draw = cardlib.next_draw(self.draws_dir, slot)
+    def next(self, slot: str, query: str, tier: Optional[int] = None,
+             parties: int = 2) -> Tuple[Card, Dict[str, Any]]:
+        draw = cardlib.next_draw(self.draws_dir, slot, parties)
         info: Dict[str, Any] = {"slot": slot, "draw": draw, "query": query, "via": "hoah",
                                 "client": getattr(self.client, "id", "?"), "skills": [],
-                                "speech": None, "fallback_reason": None, "kind": None}
+                                "speech": None, "fallback_reason": None, "kind": None,
+                                "parties": parties}
         args: Dict[str, Any] = {"query": query, "output": "speech", "slot": slot, "draw": draw}
         if tier is not None:
             args["tier"] = tier
+        if parties != 2:
+            args["parties"] = parties
         res = None
         try:
             res = parse_response(self.client.call(args))
             card = res.card
+            if card.parties != parties:
+                raise HoahError(f"asked for a {parties}-sided situation, got {card.parties} sides "
+                                f"({card.id})")
             info["speech"] = res.speech
             info["skills"] = [s.name for s in res.skills]
             info["source"] = res.source
         except HoahError as e:
             if not self.fallback:
                 raise
-            card = self._library(slot, draw, tier)
+            card = self._library(slot, draw, tier, parties)
+            res = None
             info["via"], info["fallback_reason"] = "library-fallback", str(e)[:300]
             self.log(f"  [hoah] {slot}: HOAH failed ({str(e)[:120]}); library card {card.id}")
         if self.skill_cards and res is not None:
-            card = self._maybe_kind(slot, draw, card, res.skills, info)
-        cardlib.record_draw(self.draws_dir, slot, card.id)
+            if parties == 2:
+                card = self._maybe_kind(slot, draw, card, res.skills, info)
+            else:                       # ring: register the skills, play the situation as is
+                ledger = SkillLedger(self.draws_dir, slot)
+                new = [s.name for s in res.skills if ledger.observe(s)]
+                if new:
+                    info["new_kinds"] = new
+                ledger.save()
+        cardlib.record_draw(self.draws_dir, slot, card.id, parties)
         info["card"], info["base_card"] = card.id, info.get("base_card", card.id)
         return card, info
 

@@ -1,5 +1,6 @@
-# Inherits base.yaml (base deep-merged with this file): five rounds of the loop,
-# 15 matches, each on a fresh situation card.
+# Inherits base.yaml (base deep-merged with this file): five rounds of the ring,
+# five three-way negotiations, each on a fresh three-sided card (pairwise mode:
+# 15 matches).
 run:
   name: high_rounds
 match:

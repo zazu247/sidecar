@@ -19,6 +19,15 @@ realistic outcome inside the deal zone; it is shown to the side, not scored.
     cards = load_all()                         # {card_id: Card}, validated
     queue = slot_queue("node_c", cards)        # the slot's own theme queue
     card = pick_card(queue, draw=0)            # deterministic draw
+    ring = slot_queue("node_c", cards, parties=3)   # three-sided cards (ring mode)
+
+Three-sided cards (Addi, 2026-12-07: one three-way negotiation per round). A
+card may have a third side, `third`, beside `opener` and `responder`: the same
+fields, its own private points table (best = 100) and reservation. The deal
+zone is then the packages that give ALL THREE sides at least their
+reservation, and the clock must be a multiple of 3 (9, 12 or 15 turns) so each
+side speaks equally often in the C -> B -> A rotation (ring_match.py). Two-sided
+cards are unchanged; a queue holds one kind at a time (`parties`).
 
 validate_card refuses a card with:
   - no deal zone: no package gives both sides at least their reservation
@@ -45,10 +54,12 @@ CARDS_DIR = os.path.normpath(os.path.join(HERE, "..", "data", "cards"))
 QUEUES_FILE = os.path.join(CARDS_DIR, "queues.yaml")
 
 SIDE_KEYS = ("opener", "responder")
+RING_SIDE_KEYS = ("opener", "responder", "third")    # three-sided cards, in speaking order
 DIRECTION = "higher_is_better"         # points: every side wants more
 POINTS_TOTAL = 100
 TIERS = (1, 2, 3)
 MIN_TURNS, MAX_TURNS = 8, 14
+RING_MIN_TURNS, RING_MAX_TURNS = 9, 15          # three-sided: a multiple of 3 in this range
 MIN_ISSUES, MAX_ISSUES = 2, 5
 # Tier = difficulty (curriculum): the share of all packages that lie in the deal
 # zone, and how many scripted world events the card may carry.
@@ -107,7 +118,7 @@ def _norm(s: str, unit: str = "") -> str:
 
 @dataclass
 class Side:
-    key: str                     # opener | responder
+    key: str                     # opener | responder | third
     role: str                    # e.g. "harbor master"
     reservation: float           # T_i: fewest points it can accept
     aim: float                   # best realistic outcome in the zone (not scored)
@@ -141,8 +152,24 @@ class Card:
     events: List[Dict[str, Any]] = field(default_factory=list)
     path: str = ""
 
+    @property
+    def keys(self) -> tuple:
+        """Side keys in speaking order: (opener, responder) or (opener, responder, third)."""
+        return RING_SIDE_KEYS if "third" in self.sides else SIDE_KEYS
+
+    @property
+    def parties(self) -> int:
+        return len(self.sides)
+
     def other(self, key: str) -> Side:
+        """The other side of a two-sided card."""
+        if self.parties != 2:
+            raise CardError(f"{self.id}: other() needs a two-sided card; use others()")
         return self.sides["responder" if key == "opener" else "opener"]
+
+    def others(self, key: str) -> List[Side]:
+        """Every other side, in speaking order."""
+        return [self.sides[k] for k in self.keys if k != key]
 
     def packages(self):
         """Every package, as {issue_key: option_index}."""
@@ -151,9 +178,9 @@ class Card:
             yield dict(zip(keys, combo))
 
     def zone(self) -> List[Dict[str, int]]:
-        """Packages that give both sides at least their reservation."""
-        o, r = self.sides["opener"], self.sides["responder"]
-        return [p for p in self.packages() if o.score(p) >= o.reservation and r.score(p) >= r.reservation]
+        """Packages that give every side at least its reservation."""
+        sides = list(self.sides.values())
+        return [p for p in self.packages() if all(s.score(p) >= s.reservation for s in sides)]
 
     def describe(self, package: Optional[Dict[str, int]]) -> str:
         if not package:
@@ -209,12 +236,14 @@ def parse_card(data: Dict[str, Any], path: str = "") -> Card:
         issues.append(Issue(str(d["key"]), _text(d["name"]), [str(o) for o in d["options"]],
                             str(d.get("unit") or "")))
     sides = data["sides"] or {}
-    if set(sides) != set(SIDE_KEYS):
-        raise CardError(f"{where}: sides must be exactly {SIDE_KEYS}, got {sorted(sides)}")
+    if set(sides) not in (set(SIDE_KEYS), set(RING_SIDE_KEYS)):
+        raise CardError(f"{where}: sides must be exactly {SIDE_KEYS} or {RING_SIDE_KEYS}, "
+                        f"got {sorted(sides)}")
+    keys = RING_SIDE_KEYS if "third" in sides else SIDE_KEYS
     return Card(
         id=str(data["id"]), family=str(data["family"]), title=_text(data["title"]),
         tier=int(data["tier"]), world=_text(data["world"]), stake=float(data["stake"]),
-        issues=issues, sides={k: _side(k, sides[k], where) for k in SIDE_KEYS},
+        issues=issues, sides={k: _side(k, sides[k], where) for k in keys},
         turns=int((data["clock"] or {}).get("turns", 0)),
         events=[{"turn": int(e["turn"]), "text": _text(e["text"])} for e in (data.get("events") or [])],
         path=path)
@@ -255,15 +284,18 @@ def validate_card(c: Card) -> List[str]:
             p.append(f"{s.key}: best package scores {best:g}, must be {POINTS_TOTAL}")
         if not 0 < s.reservation <= s.aim <= POINTS_TOTAL:
             p.append(f"{s.key}: need 0 < reservation ({s.reservation:g}) <= aim ({s.aim:g}) <= {POINTS_TOTAL}")
-    # the two sides must want different things, or there is nothing to negotiate
-    if all(c.sides["opener"].points[k] == c.sides["responder"].points[k] for k in keys):
-        p.append("both sides have the same points table")
+    # the sides must want different things, or there is nothing to negotiate
+    sk = list(c.sides)
+    for x, y in itertools.combinations(sk, 2):
+        if all(c.sides[x].points[k] == c.sides[y].points[k] for k in keys):
+            p.append("both sides have the same points table" if len(sk) == 2
+                     else f"{x} and {y} have the same points table")
     zone = c.zone()
     total = 1
     for i in c.issues:
         total *= len(i.options)
     if not zone:
-        p.append("no deal zone: no package gives both sides their reservation")
+        p.append("no deal zone: no package gives every side its reservation")
     else:
         share = len(zone) / total
         a, b = TIER_ZONE_SHARE.get(c.tier, (0, 1))
@@ -274,7 +306,11 @@ def validate_card(c: Card) -> List[str]:
             top = max(s.score(z) for z in zone)
             if s.aim != top:
                 p.append(f"{s.key}: aim {s.aim:g} should be its best score in the zone, {top:g}")
-    if not MIN_TURNS <= c.turns <= MAX_TURNS:
+    if c.parties == 3:
+        if not (RING_MIN_TURNS <= c.turns <= RING_MAX_TURNS and c.turns % 3 == 0):
+            p.append(f"clock.turns {c.turns}: a three-sided card needs a multiple of 3 in "
+                     f"{RING_MIN_TURNS}..{RING_MAX_TURNS}")
+    elif not MIN_TURNS <= c.turns <= MAX_TURNS:
         p.append(f"clock.turns {c.turns} outside {MIN_TURNS}..{MAX_TURNS}")
     lo_e, hi_e = TIER_EVENTS.get(c.tier, (0, 2))
     if not lo_e <= len(c.events) <= hi_e:
@@ -299,8 +335,9 @@ def validate_card(c: Card) -> List[str]:
         for f, least in (("brief", 20), ("secret", 10), ("walk_away", 6), ("clock_cost", 5)):
             if len(getattr(s, f).split()) < least:
                 p.append(f"{s.key}.{f} is under {least} words")
-    if c.sides["opener"].role.lower() == c.sides["responder"].role.lower():
-        p.append("both sides have the same role name")
+    if len({s.role.lower() for s in c.sides.values()}) != len(c.sides):
+        p.append("both sides have the same role name" if len(c.sides) == 2
+                 else "two sides have the same role name")
     return p
 
 
@@ -342,17 +379,20 @@ def read_queues(path: str = QUEUES_FILE) -> Dict[str, List[str]]:
 
 
 def slot_queue(slot: str, cards: Dict[str, Card], queues: Optional[Dict[str, List[str]]] = None,
-               tier: Optional[int] = None) -> List[Card]:
+               tier: Optional[int] = None, parties: int = 2) -> List[Card]:
     """The slot's cards in draw order: easier tiers first, and within a tier the
-    slot's families in queue order, so consecutive draws see different themes."""
+    slot's families in queue order, so consecutive draws see different themes.
+    `parties` keeps two-sided (pairwise matches) or three-sided (ring) cards."""
     queues = queues if queues is not None else read_queues()
     fams = queues.get(slot)
     if not fams:
         raise CardError(f"no card queue for slot {slot!r} in queues.yaml")
     rank = {f: i for i, f in enumerate(fams)}
-    pool = [c for c in cards.values() if c.family in rank and (tier is None or c.tier == tier)]
+    pool = [c for c in cards.values() if c.family in rank and (tier is None or c.tier == tier)
+            and c.parties == parties]
     if not pool:
-        raise CardError(f"slot {slot!r} has no cards" + (f" at tier {tier}" if tier else ""))
+        raise CardError(f"slot {slot!r} has no {'three' if parties == 3 else 'two'}-sided cards"
+                        + (f" at tier {tier}" if tier else ""))
     return sorted(pool, key=lambda c: (c.tier, rank[c.family], c.id))
 
 
@@ -362,11 +402,16 @@ def pick_card(queue: List[Card], draw: int) -> Card:
 
 
 # ------------------------------------------------------------------ draw counter
-def next_draw(state_dir: str, slot: str) -> int:
+def _draws_file(state_dir: str, slot: str, parties: int) -> str:
+    return os.path.join(state_dir, slot, "card_draws.json" if parties == 2 else "ring_draws.json")
+
+
+def next_draw(state_dir: str, slot: str, parties: int = 2) -> int:
     """How many cards this slot has opened with so far (persisted), so each new
-    round draws the next card of its queue instead of replaying one."""
+    round draws the next card of its queue instead of replaying one. Three-sided
+    (ring) draws are counted apart, in ring_draws.json."""
     import json
-    p = os.path.join(state_dir, slot, "card_draws.json")
+    p = _draws_file(state_dir, slot, parties)
     try:
         with open(p, "r", encoding="utf-8") as fh:
             return int(json.load(fh).get("draws", 0))
@@ -374,10 +419,10 @@ def next_draw(state_dir: str, slot: str) -> int:
         return 0
 
 
-def record_draw(state_dir: str, slot: str, card_id: str) -> None:
+def record_draw(state_dir: str, slot: str, card_id: str, parties: int = 2) -> None:
     import json
-    p = os.path.join(state_dir, slot, "card_draws.json")
+    p = _draws_file(state_dir, slot, parties)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    n = next_draw(state_dir, slot) + 1
+    n = next_draw(state_dir, slot, parties) + 1
     with open(p, "w", encoding="utf-8") as fh:
         json.dump({"slot": slot, "draws": n, "last_card": card_id}, fh)

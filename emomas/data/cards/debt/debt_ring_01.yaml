@@ -1,0 +1,78 @@
+# Three-sided situation card (ring mode: one three-way negotiation per round).
+# Speaking order: opener (node_c), responder (node_b), third (node_a). A deal needs all three.
+id: debt_ring_01
+family: debt
+title: The bakery's two creditors
+tier: 1
+world: Pell's bakery has fed the market square for thirty years and now owes money to two
+  people at once. It owes the flour mill four months of deliveries and the bank three missed
+  mortgage payments. The mill has stopped deliveries and the bank has written about the ovens.
+  The owner has asked both of them to sit down together for the first time.
+stake: 95000
+issues:
+- key: mill_repaid
+  name: Share of the mill's unpaid bill repaid this year
+  unit: '%'
+  options: ['40', '55', '70', '85', '100']
+- key: mortgage_holiday
+  name: Months the bank pauses the mortgage
+  unit: months
+  options: ['0', '2', '4', '6']
+- key: deliveries
+  name: The mill restarts deliveries on cash terms now
+  options: ['no', 'yes']
+- key: guarantee
+  name: The owner signs a personal guarantee to the bank
+  options: ['no', 'yes']
+sides:
+  opener:
+    role: owner of Pell's bakery
+    reservation: 45
+    aim: 89
+    points:
+      mill_repaid: [25, 19, 12, 6, 0]
+      mortgage_holiday: [0, 12, 24, 35]
+      deliveries: [0, 25]
+      guarantee: [15, 0]
+    brief: Without flour there is no bakery, and without the bakery nobody gets paid at all.
+      You need the deliveries back first and time on the mortgage second. Signing a personal
+      guarantee would put your own house on the line.
+    secret: A cafe chain has asked to rent the bakery's back room, which would bring in enough
+      to clear the mortgage arrears in a year.
+    walk_away: Close the bakery and let the two of them fight over the ovens.
+    clock_cost: Each turn without flour the regulars buy their bread somewhere else.
+  responder:
+    role: owner of the flour mill
+    reservation: 45
+    aim: 85
+    points:
+      mill_repaid: [0, 12, 25, 38, 50]
+      mortgage_holiday: [0, 5, 10, 15]
+      deliveries: [0, 20]
+      guarantee: [15, 0]
+    brief: Pell's was the mill's best customer for twenty years and you would rather keep
+      it than bury it. But four months of flour is a hole in your own books. A long mortgage
+      holiday leaves the bakery more cash to pay you.
+    secret: Your own bank has already written off part of Pell's bill against your taxes,
+      so less than full repayment still leaves you whole.
+    walk_away: Sue for the bill and sell the debt to a collector for a third of its value.
+    clock_cost: Each turn the unpaid flour sits on your own books as a loss.
+  third:
+    role: loan officer at the county bank
+    reservation: 45
+    aim: 80
+    points:
+      mill_repaid: [20, 15, 10, 5, 0]
+      mortgage_holiday: [30, 20, 10, 0]
+      deliveries: [0, 15]
+      guarantee: [0, 35]
+    brief: The bank holds the mortgage on the bakery and the ovens, and your manager wants
+      the arrears dealt with this quarter. A bakery that bakes can pay you. Every pound repaid
+      to the mill is a pound not paid to the bank.
+    secret: The bank's own rules let you grant up to four months of holiday without asking
+      your manager, if the owner signs a guarantee.
+    walk_away: Start repossession of the ovens and sell them at auction for a fraction of
+      the loan.
+    clock_cost: Each turn the arrears report to your manager grows longer.
+clock:
+  turns: 9

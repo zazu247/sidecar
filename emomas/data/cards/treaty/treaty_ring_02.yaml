@@ -1,0 +1,81 @@
+# Three-sided situation card (ring mode: one three-way negotiation per round).
+# Speaking order: opener (node_c), responder (node_b), third (node_a). A deal needs all three.
+id: treaty_ring_02
+family: treaty
+title: The boundary stones of the three parishes
+tier: 2
+world: Three parishes meet at a stone on Carrow moor, and a spring storm knocked the old boundary
+  stones over. Kell, Dunmore and Ashby each say the peat cutting rights on the moor were always
+  theirs. A Kell man and a Dunmore man came to blows at the cuttings last month. The bishop's
+  steward has given the three churchwardens one afternoon to settle it before he does it for
+  them.
+stake: 80000
+issues:
+- key: kell_share
+  name: Kell's share of the peat cutting
+  unit: '%'
+  options: ['20', '30', '40', '50']
+- key: stones
+  name: Who resets the stones
+  options: [kell, dunmore, ashby, all]
+- key: cutting_season
+  name: Cutting allowed in spring as well as summer
+  options: ['no', 'yes']
+- key: steward_survey
+  name: The bishop's steward surveys the line
+  options: ['no', 'yes']
+sides:
+  opener:
+    role: churchwarden of Kell
+    reservation: 48
+    aim: 65
+    points:
+      kell_share: [0, 15, 30, 45]
+      stones: [0, 15, 15, 10]
+      cutting_season: [0, 20]
+      steward_survey: [20, 0]
+    brief: Kell has the poorest families of the three and the peat is what keeps them warm.
+      You believe the old stones gave Kell more than either of the others will admit. A survey
+      frightens you because nobody can find Kell's old deed.
+    secret: Kell's old deed was burned in the vestry fire twenty years ago, and the parish
+      never told anyone.
+    walk_away: Let the bishop's court decide, which could take three winters.
+    clock_cost: Each turn the families have one fewer week to cut and dry peat before winter.
+  responder:
+    role: churchwarden of Dunmore
+    reservation: 48
+    aim: 64
+    points:
+      kell_share: [35, 24, 12, 0]
+      stones: [15, 0, 15, 10]
+      cutting_season: [25, 0]
+      steward_survey: [0, 25]
+    brief: Dunmore's sheep graze the moor in spring and the cutting tears up the ground. You
+      want Kell held to what you think the stones always said, and a survey would show it.
+      The man who was beaten at the cuttings is your nephew.
+    secret: Dunmore's own cutters have been taking peat from the disputed strip for years.
+    walk_away: Bring the assault to the magistrate and leave the boundary to the bishop.
+    clock_cost: Each turn your nephew's family asks why nobody has answered for his broken
+      arm.
+  third:
+    role: churchwarden of Ashby
+    reservation: 48
+    aim: 90
+    points:
+      kell_share: [30, 20, 10, 0]
+      stones: [20, 20, 0, 12]
+      cutting_season: [0, 10]
+      steward_survey: [0, 40]
+    brief: Ashby has the smallest share of the moor and has always lost when Kell and Dunmore
+      argued. You want a line drawn by someone who does not belong to any of the three parishes.
+      Ashby has no men to spare for heavy stone work.
+    secret: The bishop's steward is your cousin and has told you privately that his survey
+      would favour Ashby.
+    walk_away: Write to the bishop and ask for the moor to be enclosed and let.
+    clock_cost: Each turn Ashby's cutters stay home rather than risk a fight.
+clock:
+  turns: 12
+events:
+- turn: 7
+  text: Word comes up from the village that the Kell and Dunmore cutters are both on the moor
+    again, and the steward's man has gone to keep them apart.

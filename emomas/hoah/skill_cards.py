@@ -98,7 +98,10 @@ def kind_card_id(base_id: str, skill_name: str) -> str:
 
 
 def build_skill_card(base: Card, skill: Skill) -> Card:
-    """A new card: `base` plus the skill's lever as an issue. Raises CardError."""
+    """A new card: `base` plus the skill's lever as an issue. Raises CardError.
+    Two-sided cards only: a ring round (three sides) plays its situation as is."""
+    if base.parties != 2:
+        raise CardError(f"{base.id}: skill cards are built on two-sided cards only")
     if len(base.issues) >= MAX_ISSUES:
         raise CardError(f"{base.id}: already {len(base.issues)} issues, no room for a lever")
     key = skill.name
