@@ -24,6 +24,15 @@ match:
   max_turns: 8
   k: 3                     # retrieval depth; 0 = retrieval OFF (no notes retrieved)
 
+hoah:                      # where each match's situation comes from (Addi, 2026-12-07)
+  source: hoah             # hoah: the HOAH MCP tool, card library as fallback; cards: library only; debt: old CSV
+  cmd: ""                  # "" = this repo's HOAH server in process; or e.g. "python scripts/hoah_server.py"
+  query: ""                # "" = each opener's own emotional query (register, disposition, preferred emotions)
+  strict: false            # true: fail if HOAH fails instead of using the library card
+  skill_cards: false       # true: also play Bayesian skill cards grown from the skills HOAH returns
+  skill_mix: 0.34          #   share of matches that play a skill card
+  rows: false              #   true: write skill_seed dataset rows per skill card to mem_banks/<slot>/hoah/
+
 learning:                  # EmoMAS learning upgrades; all off = the paper's maths
   step_reward: false       # per-turn reward: potential-based gap closing minus line manipulation
   step_weight: 1.0         #   w, scale of the gap term

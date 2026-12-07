@@ -1,8 +1,11 @@
 """
 Stage 1 character matches on the host (proposals/character_dialogue/DESIGN.md).
 
-Two characters negotiate a situation card turn by turn (v2 default; the old
-debt CSV path stays behind --source debt); each has its own prompt,
+Two characters negotiate a situation turn by turn. v2 default (Addi,
+2026-12-07): each match asks the HOAH MCP tool (emomas/hoah/) for its situation,
+giving the opener's emotional query and asking for speech; the card library is
+HOAH's fallback (--source cards plays the library directly, --source debt the
+old debt CSV path); each has its own prompt,
 RAG index, emotion model and manipulation read, all saved under
 mem_banks/<slot>/<character_id>/. Which character sits in which slot comes from
 slots.yaml (or --slot_a/--slot_b/--slot_c for this run only); which slots meet
@@ -11,7 +14,9 @@ comes from emomas/character/schedule.py.
   # servers: chat on :8080, embeddings on :8081 (llama-server, see DESIGN.md)
   $env:LLM_SERVER='llamacpp'; $env:VLLM_ENDPOINT='http://127.0.0.1:8080/v1'
   $env:VLLM_MODEL='qwen2.5-7b-instruct'; $env:EMBED_ENDPOINT='http://127.0.0.1:8081/v1'
-  python scripts/run_character_match.py                      # default: one round, C->B, B->A, A->C
+  python scripts/run_character_match.py                      # default: one round, C->B, B->A, A->C, situations from HOAH
+  python scripts/run_character_match.py --hoah-cmd "python scripts/hoah_server.py"   # HOAH as a separate MCP server
+  python scripts/run_character_match.py --skill-cards        # also play Bayesian skill cards grown from HOAH's skills
   python scripts/run_character_match.py --rounds 3           # three rounds, a fresh card each match
   python scripts/run_character_match.py --pairs c-b --card treaty_02 --slot_b example_experimental
   python scripts/run_character_match.py --source debt --rounds 2   # the old debt benchmark path
@@ -42,6 +47,9 @@ from character.llm import StatelessChat  # noqa: E402
 from character.manipulation import load_theta  # noqa: E402
 from character.match import Side, play_match, trace_markdown  # noqa: E402
 from character.retriever import Retriever  # noqa: E402
+from hoah.charlog import LoggingFeed  # noqa: E402
+from hoah.client import make_client  # noqa: E402
+from hoah.source import HoahSituationSource, emotional_query  # noqa: E402
 
 OUT = os.path.join(EMOMAS, "results", "character_matches")
 DRAWS = os.path.join(ROOT, "mem_banks")       # mem_banks/<slot>/card_draws.json
@@ -126,11 +134,14 @@ def card_match_id(stamp: str, idx: int, rnd: int, op: str, rs: str, cast: dict, 
 def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, cards: dict, chat,
                       embedder, theta, k: int, rebuild: bool, out_dir: str, stamp: str,
                       draws_dir: str = DRAWS, force_card: str = "", max_turns=None,
-                      on_turn=None, quiet: bool = False, feed: Feed = None) -> list:
-    """Situation-card matches. Each match draws the next card from the OPENER's
-    own queue (cards/queues.yaml) and records the draw, so every match of every
-    round, in this run and the next, meets a new situation. One JSON + one MD
-    per match in out_dir; returns one summary row per match."""
+                      on_turn=None, quiet: bool = False, feed: Feed = None,
+                      hoah: HoahSituationSource = None, hoah_query: str = "") -> list:
+    """Situation-card matches. Each match draws the next situation for the
+    OPENER's own queue and records the draw, so every match of every round, in
+    this run and the next, meets a new situation: from HOAH when `hoah` is given
+    (the opener's emotional query in, speech out; library fallback), otherwise
+    straight from the card library (cards/queues.yaml). One JSON + one MD per
+    match in out_dir; returns one summary row per match."""
     feed = feed or NullFeed(stamp)
     sides, summary = {}, []
     os.makedirs(out_dir, exist_ok=True)
@@ -141,8 +152,18 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
         for node in (op, rs):
             if node not in sides:
                 sides[node] = make_side(node, cast[node], embedder, theta, k, rebuild, root, say)
+        hinfo = None
         if force_card:
             card = cards[force_card]
+        elif hoah is not None:
+            query = hoah_query or emotional_query(sides[op].character.spec)
+            card, hinfo = hoah.next(op, query)
+            feed.emit("hoah", node=op, character=cast[op], query=query, via=hinfo["via"],
+                      card=card.id, skill_kind=hinfo.get("kind"), skills=hinfo.get("skills"),
+                      text=(hinfo.get("speech") or {}).get("text", ""),
+                      emotion=(hinfo.get("speech") or {}).get("emotion"))
+            if hinfo.get("kind"):
+                say(f"  [hoah] {op}: skill card {card.id} (kind {hinfo['kind']}, built on {hinfo['base_card']})")
         else:
             card = cardlib.pick_card(cardlib.slot_queue(op, cards, queues), cardlib.next_draw(draws_dir, op))
             cardlib.record_draw(draws_dir, op, card.id)
@@ -176,6 +197,9 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
                           for key, s in res["scores"].items()})
         res["embedder"] = embedder.id
         res["match_index"], res["round"] = idx, rnd
+        if hinfo is not None:
+            post = hoah.observe(hinfo, res)
+            res["hoah"] = {**hinfo, **({"posterior": {"alpha": post[0], "beta": post[1]}} if post else {})}
         write_new(os.path.join(out_dir, f"{mid}.json"), json.dumps(res, indent=1, ensure_ascii=False))
         write_new(os.path.join(out_dir, f"{mid}.md"), card_trace(res))
         for key, s in res["scores"].items():
@@ -183,10 +207,27 @@ def run_card_schedule(root: str, cast: dict, pairings, rounds: int, swap: bool, 
                 f"utility={s['utility']} reward={s['reward']}")
         say(f"  moves: {res['moves']}  agreement={res['agreement']} agreed={res['agreed']}")
         summary.append({"match": mid, "match_index": idx, "round": rnd, "card": card.id,
+                        "situation_via": hinfo["via"] if hinfo else ("forced" if force_card else "library"),
+                        "skill_kind": hinfo.get("kind") if hinfo else None,
                         "family": card.family, "tier": card.tier, "cast": res["cast"],
                         "moves": res["moves"], "agreement": res["agreement"], "agreed": res["agreed"],
                         "walked_by": res["walked_by"], "turns": res["turns"], "scores": res["scores"]})
     return summary
+
+
+class _NoHoah:
+    """Stands in when the HOAH server cannot start: every call fails, so each
+    match uses the library fallback (and says why)."""
+
+    def __init__(self, reason: str):
+        self.id, self.reason = "hoah-unavailable", reason
+
+    def call(self, args):
+        from hoah.contract import HoahError
+        raise HoahError(self.reason)
+
+    def close(self):
+        pass
 
 
 def make_side(node: str, cid: str, embedder, theta, k: int, rebuild: bool, root: str = ROOT,
@@ -211,12 +252,33 @@ def print_turn(e) -> None:
           f"     notes: {notes}\n     {e['text'][:300]!r}", flush=True)
 
 
-def main(argv) -> int:
+def run(argv, say=print, hoah_client=None, chat=None, embedder=None, quiet: bool = False) -> dict:
+    """The character loop as a function (the CLI and the HOAH MCP tool
+    `run_character_loop` both call it). Returns {code, stamp, matches, summary,
+    out_dir}. `say` takes every progress line (the MCP server sends them to
+    stderr, never stdout); `hoah_client` reuses an open HOAH client; `chat` and
+    `embedder` replace the model servers (tests)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--pairs", default="",
                     help="e.g. 'c-b,b-a' (first-named opens as creditor); default: schedule.PAIRINGS")
-    ap.add_argument("--source", choices=("cards", "debt"), default="cards",
-                    help="cards: situation cards (v2 default); debt: the old credit_recovery CSV path")
+    ap.add_argument("--source", choices=("hoah", "cards", "debt"), default="hoah",
+                    help="hoah: situations from the HOAH MCP tool, library fallback (v2 default); "
+                         "cards: the situation card library directly; debt: the old credit_recovery CSV path")
+    ap.add_argument("--hoah-cmd", default="",
+                    help="hoah: start this MCP stdio server (e.g. 'python scripts/hoah_server.py'); "
+                         "default: this repo's HOAH server in process")
+    ap.add_argument("--hoah-query", default="",
+                    help="hoah: emotional query for every match (default: the opener's register, "
+                         "disposition and preferred emotions)")
+    ap.add_argument("--hoah-timeout", type=float, default=30.0, help="hoah: seconds per call")
+    ap.add_argument("--hoah-strict", action="store_true",
+                    help="hoah: fail instead of falling back to the card library")
+    ap.add_argument("--skill-cards", action="store_true",
+                    help="hoah: also play Bayesian skill cards built from the skills HOAH returns")
+    ap.add_argument("--skill-mix", type=float, default=None,
+                    help="hoah: share of matches that play a skill card (default 0.34)")
+    ap.add_argument("--hoah-rows", action="store_true",
+                    help="hoah: write skill_seed dataset rows for each skill card to mem_banks/<slot>/hoah/")
     ap.add_argument("--rounds", type=int, default=schedule.ROUNDS,
                     help="rounds of the whole pair list (cards: each match draws a fresh card)")
     ap.add_argument("--card", default="", help="cards: play this card id in every match (one-off runs)")
@@ -239,46 +301,71 @@ def main(argv) -> int:
     cast = read_slots(ROOT)
     for s in SLOTS:
         cast[s] = getattr(a, f"slot_{s[-1]}") or cast[s]
-    print("cast: " + ", ".join(f"{s}={cast[s]}" for s in SLOTS), flush=True)
+    say("cast: " + ", ".join(f"{s}={cast[s]}" for s in SLOTS), flush=True)
 
-    embedder = make_embedder(allow_fallback=not a.no_fallback)
+    embedder = embedder or make_embedder(allow_fallback=not a.no_fallback)
     if a.build_only:
         for node in SLOTS:
             r = Retriever.build(Character.for_slot(node, ROOT, cast[node]), embedder)
-            print(f"[{node}] {cast[node]}: built {len(r.notes)} chunks with {embedder.id}")
-        return 0
+            say(f"[{node}] {cast[node]}: built {len(r.notes)} chunks with {embedder.id}")
+        return {"code": 0, "stamp": None, "matches": 0, "summary": [], "out_dir": OUT}
 
     theta = load_theta()
-    if a.source == "cards":
+    if a.source in ("cards", "hoah"):
         cards = cardlib.load_all()
         if a.card and a.card not in cards:
-            print(f"unknown card {a.card!r}; known: {', '.join(sorted(cards))}")
-            return 2
+            say(f"unknown card {a.card!r}; known: {', '.join(sorted(cards))}")
+            return {"code": 2, "stamp": None, "matches": 0, "summary": [], "out_dir": OUT,
+                    "error": f"unknown card {a.card!r}"}
     else:
         from utils.preprocessing import preprocess_debt_scenarios
         scenarios = preprocess_debt_scenarios(os.path.join(EMOMAS, "data", "credit_recovery_scenarios.csv"),
                                               n_scenarios=a.scenarios)
     pairings = schedule.parse_pairs(a.pairs) if a.pairs else schedule.PAIRINGS
-    chat = StatelessChat()
+    chat = chat or StatelessChat()
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    feed = NullFeed(stamp) if a.no_feed else Feed(stamp)
+    feed = LoggingFeed(NullFeed(stamp) if a.no_feed else Feed(stamp))   # + verbose character log
     feed.emit("run_start", source="character_match", cast=cast,
               pairs=[list(p) for p in pairings], laps=a.rounds)
+    hoah, client = None, None
+    if a.source == "hoah" and not a.card:
+        from hoah.contract import HoahError
+        from hoah.source import SKILL_MIX
+        try:
+            client = hoah_client or make_client(a.hoah_cmd, timeout=a.hoah_timeout)
+        except HoahError as e:
+            if a.hoah_strict:
+                raise
+            say(f"[hoah] could not start HOAH ({e}); every match falls back to the card library")
+            client = _NoHoah(str(e))
+        hoah = HoahSituationSource(client, cards, cardlib.read_queues(), DRAWS, fallback=not a.hoah_strict,
+                                   skill_cards=a.skill_cards,
+                                   mix=SKILL_MIX if a.skill_mix is None else a.skill_mix,
+                                   export_rows=a.hoah_rows, log=say)
+        say(f"situations: HOAH via {client.id}" + (" + skill cards" if a.skill_cards else ""))
     try:
-        if a.source == "cards":
+        if a.source in ("cards", "hoah"):
             summary = run_card_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, cards,
                                         chat, embedder, theta, a.k, a.rebuild, OUT, stamp,
                                         force_card=a.card, max_turns=a.max_turns,
-                                        on_turn=print_turn, feed=feed)
+                                        on_turn=None if quiet else print_turn, quiet=quiet, feed=feed,
+                                        hoah=hoah, hoah_query=a.hoah_query)
         else:
             summary = run_schedule(ROOT, cast, pairings, a.rounds, a.swap and not a.no_swap, scenarios,
                                    chat, embedder, theta, a.k, a.rebuild, a.max_turns or 8, OUT, stamp,
-                                   on_turn=print_turn, feed=feed)
+                                   on_turn=None if quiet else print_turn, quiet=quiet, feed=feed)
     finally:
         feed.emit("run_end", source="character_match")
-    print(json.dumps({"chat_erase_calls": chat.cache.erase_count if chat.cache else 0,
-                      "matches": len(summary)}, indent=1))
-    return 0
+        if client is not None and client is not hoah_client:
+            client.close()
+    say(json.dumps({"chat_erase_calls": chat.cache.erase_count if getattr(chat, "cache", None) else 0,
+                    "matches": len(summary)}, indent=1))
+    return {"code": 0, "stamp": stamp, "matches": len(summary), "summary": summary, "out_dir": OUT}
+
+
+def main(argv) -> int:
+    return run(argv)["code"]
+
 
 
 if __name__ == "__main__":

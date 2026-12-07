@@ -1,0 +1,75 @@
+# Negotiation skills the HOAH server attaches to the situations it returns
+# (emomas/hoah/server.py). Each skill names a lever: one yes/no term that the
+# skill puts on the table. The skill-card generator (emomas/hoah/skill_cards.py)
+# turns each skill it meets into a new kind of situation card by adding the
+# lever as an issue, with these points, to a base card.
+#
+#   points.<side>: value of the lever's options [no, yes] to that side before
+#                  the card is rescaled so its best package is 100 again.
+#                  A good lever is integrative: one side gains more from "yes"
+#                  than the other loses, so it creates room for a trade.
+#   prior:         Beta(alpha, beta) belief that a card built on this skill
+#                  ends in a deal, before any match is played on it.
+#   families:      the theme families it fits ("*" = any).
+# Negotiation only (CLAUDE.md §0, §6): no coercive skill belongs here; the
+# no-coercion rule of the umbrella protocol applies to these levers too.
+- name: trial_period
+  description: Agree a short trial first, then review the terms on real numbers.
+  lever: The terms are reviewed after a three-month trial
+  families: ["*"]
+  points: {opener: [10, 0], responder: [0, 16]}
+  prior: {alpha: 2, beta: 2}
+- name: third_party_guarantee
+  description: Bring in someone both sides trust to stand behind the promise.
+  lever: A third party both sides trust guarantees the agreement
+  families: [debt, commission, land, inheritance, salvage]
+  points: {opener: [0, 18], responder: [9, 0]}
+  prior: {alpha: 2, beta: 2}
+- name: public_credit
+  description: Give the other side public recognition that costs little to give.
+  lever: The other side is publicly credited for its part in the agreement
+  families: [festival, guild, rescue, treaty, clinic]
+  points: {opener: [6, 0], responder: [0, 15]}
+  prior: {alpha: 2, beta: 2}
+- name: contingent_clause
+  description: Tie a term to a future event so neither side bets on a forecast.
+  lever: The terms adjust automatically if the season's numbers come in below forecast
+  families: ["*"]
+  points: {opener: [0, 14], responder: [0, 6]}
+  prior: {alpha: 2, beta: 2}
+- name: open_books
+  description: Share the real numbers so the argument is about facts, not guesses.
+  lever: Both sides open the relevant accounts to each other before signing
+  families: [debt, guild, inheritance, commission, clinic]
+  points: {opener: [0, 12], responder: [7, 0]}
+  prior: {alpha: 2, beta: 2}
+- name: staged_schedule
+  description: Split one hard step into smaller steps that each side can check.
+  lever: The agreement is carried out in three checked stages instead of at once
+  families: ["*"]
+  points: {opener: [8, 0], responder: [0, 14]}
+  prior: {alpha: 2, beta: 2}
+- name: future_first_refusal
+  description: Trade something now for first claim on a future opportunity.
+  lever: The other side gets first refusal on the next contract of this kind
+  families: [salvage, commission, land, festival, rescue, treaty]
+  points: {opener: [11, 0], responder: [0, 17]}
+  prior: {alpha: 2, beta: 2}
+- name: joint_statement
+  description: Agree what will be said in public so neither side loses face.
+  lever: Both sides sign one agreed public statement about the outcome
+  families: [treaty, guild, clinic, inheritance, festival]
+  points: {opener: [0, 13], responder: [0, 9]}
+  prior: {alpha: 2, beta: 2}
+- name: mediator_on_call
+  description: Name a mediator now, for the disputes nobody can foresee yet.
+  lever: A named mediator settles any later dispute about the agreement
+  families: ["*"]
+  points: {opener: [0, 9], responder: [5, 0]}
+  prior: {alpha: 2, beta: 2}
+- name: walk_back_window
+  description: Lower the fear of a bad deal with a short window to undo it.
+  lever: Either side may undo the agreement within fourteen days at no cost
+  families: [debt, land, inheritance, rescue, salvage]
+  points: {opener: [12, 0], responder: [0, 15]}
+  prior: {alpha: 2, beta: 2}

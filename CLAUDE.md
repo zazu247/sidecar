@@ -291,6 +291,30 @@ card turn by turn (`scripts/run_character_match.py`; which slots meet in
   `mem_banks/<slot>/card_draws.json`). Moves: `OFFER: key=option; ...`,
   `OFFER: none`, `ACCEPT`, `WALK`. Characters may say anything (Addi).
   *Check:* `python scripts/validate_cards.py`.
+- **HOAH situations (Addi, 2026-12-07; `emomas/hoah/`,
+  `proposals/hoah/DESIGN.md`).** By default (`--source hoah`) each match asks
+  the MCP tool **HOAH** for its situation instead of reading the library
+  itself. HOAH is an MCP stdio server in this repo (`scripts/hoah_server.py`;
+  in process unless `--hoah-cmd`). It takes an **emotional query** (the
+  opener's register, disposition and preferred emotions, or `--hoah-query`)
+  and returns either **speech** (the public situation in words + its card +
+  its skills) or **low-coherency embedding packets** (505 + 7 split-slice fp16
+  vectors, numbers only, mutual coherence ≤ 0.35). Matches ask for speech;
+  the returned card must pass `validate_card`, else the slot's next library
+  card is played (`--hoah-strict` refuses). `--source cards` = library only.
+  **Bayesian skill cards** (`--skill-cards`, off by default): each skill HOAH
+  returns becomes a card kind with a Beta posterior in
+  `mem_banks/<slot>/hoah/skills.json`; a share of matches (`--skill-mix`,
+  0.34) plays the Thompson-chosen kind nearest a 0.5 deal rate, built on the
+  new situation by adding the skill's lever as an issue; credit 1 / 0.5 / 0
+  updates it. `--hoah-rows` writes those cards as `skill_seed` rows. No scoring
+  math changes. **The loop over MCP:** the same server offers
+  `run_character_loop` (calls `run_character_match.run`, same rules, background
+  thread, `character_loop_status`) and verbose character logging
+  (`character_log_configure` / `character_log_read`: whole generated text of
+  all or chosen characters, `experiments/live/character_log.jsonl`).
+  `scripts/hoah_call.py <tool> key=value` calls any tool from a terminal.
+  *Check:* `python emomas/hoah/selftest.py`.
 - **Slots vs characters.** The slot (`node_a/b/c` = `NODE_ID`) owns isolation,
   networks and keys. The character is swappable: `characters/<id>/character.md`
   (YAML front matter, schema `SCHEMA` in `character/character.py`, + persona

@@ -839,6 +839,77 @@ def test_cards(root, theta):
     ok("13e a round plays three different cards from each opener's own queue; the next run's round "
        "draws the next cards, never a replay")
 
+    # v2 default: the situation comes from the HOAH tool (speech), skill cards on
+    from character.feed import Feed
+    from hoah.client import InProcessHoahClient
+    from hoah.source import HoahSituationSource
+    out, draws = tempfile.mkdtemp(prefix="hoahout_"), tempfile.mkdtemp(prefix="hoahdraws_")
+    feed_path = os.path.join(out, "feed.jsonl")
+    mock = Mock()
+    try:
+        cast = read_slots(root)
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        src = HoahSituationSource(InProcessHoahClient(), cards, cl.read_queues(), draws,
+                                  skill_cards=True, mix=1.0, log=lambda *a: None)
+        r = rcm.run_card_schedule(root, cast, schedule_pairs(), 1, False, cards, chat, emb, theta, 1, False,
+                                  out, "20990101_000002", quiet=True, draws_dir=draws, max_turns=2,
+                                  feed=Feed("t", feed_path), hoah=src)
+        assert [x["situation_via"] for x in r] == ["hoah"] * 3 and all(x["skill_kind"] for x in r)
+        bases = [x["card"].split("__")[0] for x in r]
+        assert bases == [cl.slot_queue(op, cards)[0].id for op in ("node_c", "node_b", "node_a")], bases
+        for x in r:
+            with open(os.path.join(out, x["match"] + ".json"), encoding="utf-8") as fh:
+                res = json.load(fh)
+            h = res["hoah"]
+            assert h["kind"] == x["skill_kind"] and h["speech"]["text"] and "posterior" in h
+        with open(feed_path, encoding="utf-8") as fh:
+            ev = [json.loads(line) for line in fh]
+        hoah_ev = [e for e in ev if e["kind"] == "hoah"]
+        assert len(hoah_ev) == 3 and all(e["text"] and e["query"] for e in hoah_ev)
+        assert hoah_ev[0]["node"] == "node_c"
+    finally:
+        mock.close()
+        for d in (out, draws):
+            shutil.rmtree(d, ignore_errors=True)
+    ok("13f HOAH source (v2 default): each match asks HOAH with the opener's emotional query, plays its "
+       "situation (here a Bayesian skill card on it), logs the speech to the feed and updates the posterior")
+
+    # the whole loop through the MCP API, with verbose logging of one character
+    from hoah.loop import LoopRunner
+    from hoah.server import HoahServer, LibraryBackend
+    tmp = tempfile.mkdtemp(prefix="hoahloop_")
+    saved = (rcm.ROOT, rcm.DRAWS, rcm.OUT, os.environ.get("SIDECAR_FEED"), os.environ.get("SIDECAR_CHARLOG_DIR"))
+    mock = Mock()
+    try:
+        rcm.ROOT, rcm.DRAWS, rcm.OUT = root, os.path.join(tmp, "draws"), os.path.join(tmp, "out")
+        os.environ["SIDECAR_FEED"] = os.path.join(tmp, "feed.jsonl")
+        os.environ["SIDECAR_CHARLOG_DIR"] = os.path.join(tmp, "charlog")
+        chat = StatelessChat(mock.url, "m", kind="llamacpp")
+        srv = HoahServer(LibraryBackend())
+        srv.loop = LoopRunner(client_factory=lambda: InProcessHoahClient(srv), log=lambda s: None,
+                              run_fn=lambda argv, **kw: rcm.run(argv, chat=chat, embedder=emb, **kw))
+        srv.call_tool("character_log_configure", {"enabled": True, "characters": ["node_c"], "raw": True})
+        st = srv.call_tool("run_character_loop", {"max_turns": 2, "k": 1, "wait": True})
+        assert st["status"] == "done", st
+        assert st["matches"] == 3 and [m["situation_via"] for m in st["summary"]] == ["hoah"] * 3
+        recs = srv.call_tool("character_log_read", {})["records"]
+        assert recs and all(r["node"] == "node_c" and r["raw"] for r in recs), recs
+        first = st["summary"][0]["match"]
+        with open(os.path.join(rcm.OUT, first + ".json"), encoding="utf-8") as fh:
+            said = [t["text"] for t in json.load(fh)["transcript"] if t["node"] == "node_c"]
+        assert [r["text"] for r in recs if r["match"] == first] == said
+    finally:
+        mock.close()
+        rcm.ROOT, rcm.DRAWS, rcm.OUT = saved[:3]
+        for k, v in (("SIDECAR_FEED", saved[3]), ("SIDECAR_CHARLOG_DIR", saved[4])):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+    ok("13g the whole character loop runs through the MCP API (run_character_loop: one round C->B, B->A, "
+       "A->C on HOAH situations) and the verbose log keeps exactly node_c's generated text")
+
 
 def yaml_load(path):
     import yaml
