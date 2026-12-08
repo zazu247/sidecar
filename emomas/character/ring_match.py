@@ -215,12 +215,19 @@ def play_ring_match(card: Card, seats: Dict[str, Side], chat, match_id: str,
         if move == "accept":
             if not table or table["by"] == key:
                 move, pkg = "accept_without_offer", None
+            elif cs.score(table["package"]) < cs.reservation:
+                # never sign a deal below one's own floor: the accept is refused
+                move, pkg = "accept_below_floor", dict(table["package"])
             else:
                 pkg = dict(table["package"])
                 if key not in table["accepted"]:
                     table["accepted"].append(key)
         elif move == "offer":
-            if table and pkg == table["package"]:
+            if (table and pkg == table["package"] and table["by"] != key
+                    and cs.score(pkg) < cs.reservation):
+                # re-offering the table package = accepting it; same floor rule
+                move = "accept_below_floor"
+            elif table and pkg == table["package"]:
                 supports = table["by"] != key
                 if supports and key not in table["accepted"]:
                     table["accepted"].append(key)
