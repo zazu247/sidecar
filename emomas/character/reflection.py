@@ -138,6 +138,10 @@ class ReflectionMemory:
         elif move == "accept":
             did = "accepted the offer on the table" + (
                 f" (worth {cs.score(entry['package']):g} to me)" if entry.get("package") else "")
+        elif move == "accept_below_floor":
+            did = ("tried to accept an offer below my floor" + (
+                f" (worth {cs.score(entry['package']):g} to me)" if entry.get("package") else "")
+                + "; it was refused, I must not take less than my floor")
         elif move == "walk":
             did = "walked away"
         else:

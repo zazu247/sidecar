@@ -43,6 +43,8 @@ from .match import OPP_MANIP_THRESHOLD, OPP_MANIP_WINDOW, Side
 from .perception import pressure_words, read_counterpart
 
 MOVE_KINDS = ("offer", "none", "accept", "walk", "missing", "malformed", "conflicting")
+# set by the engine, never parsed: accept_without_offer, accept_below_floor (an accept,
+# or an echo of the other side's package, worth less than the speaker's own floor)
 RELAY_PROSE_CHARS = 600
 DIALOG_LINES = 10
 MAX_TOKENS = 360
@@ -201,6 +203,10 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
                 move = "accept_without_offer"
             else:
                 pkg = dict(theirs)
+        if move in ("accept", "offer") and pkg and theirs and pkg == theirs \
+                and cs.score(pkg) < cs.reservation:
+            # never sign a deal below one's own floor: the accept is refused
+            move = "accept_below_floor"
         moves[move] = moves.get(move, 0) + 1
         entry = {"turn": turn, "side": key, "role": cs.role, "paper_role": PAPER_ROLE[key],
                  "node": me.node_id, "character": me.character.character_id,
@@ -233,7 +239,7 @@ def play_card_match(card: Card, opener: Side, responder: Side, chat, match_id: s
         if move == "walk":
             walked_by = key
             break
-        if pkg and theirs and (move == "accept" or pkg == theirs):
+        if move in ("accept", "offer") and pkg and theirs and (move == "accept" or pkg == theirs):
             agreed = dict(theirs)
             break
 

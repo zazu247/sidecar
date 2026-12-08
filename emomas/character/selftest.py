@@ -801,6 +801,13 @@ def test_cards(root, theta):
     assert "(offers: " in seen and "OFFER:" not in seen.split("## The conversation so far")[1].split("\n\n")[0]
     assert c.sides["responder"].secret in seen and c.sides["opener"].secret not in seen
     assert "PROFESSIONAL" not in seen and "1-2 sentences" not in seen and "2 to 5 sentences" in seen
+    # the responder cannot accept (or echo back) a package below its own floor
+    low = next(p for p in c.packages() if c.sides["responder"].score(p) < c.sides["responder"].reservation)
+    for b_line in ("Fine.\nACCEPT", "OFFER: " + c.describe(low)):
+        a, b = sides()
+        chat = ScriptChat(["OFFER: " + c.describe(low), b_line] + ["OFFER: none"] * c.turns)
+        res = play_card_match(c, a, b, chat, "cards-floor")
+        assert res["transcript"][1]["move"] == "accept_below_floor" and not res["agreement"], res["moves"]
     a, b = sides()
     res = play_card_match(c, a, b, ScriptChat([line, "No.\nWALK"]), "cards-walk")
     assert not res["agreement"] and res["walked_by"] == "responder"
@@ -1030,6 +1037,17 @@ def test_ring(root, theta):
     assert res["transcript"][4]["table"]["accepted"] == ["third"] and not res["agreement"]
     ok("15d a new offer replaces the table and clears acceptances; re-offering it counts as accepting; "
        "accepting nothing or one's own offer changes nothing")
+
+    # no side may accept (or re-offer) a package below its own floor
+    low = next(p for p in c.packages() if c.sides["responder"].score(p) < c.sides["responder"].reservation)
+    for b_line in ("Fine.\nACCEPT", offer(low)):
+        st = seats()
+        chat = ScriptChat([offer(low), b_line, "ACCEPT"] + ["OFFER: none"] * 10)
+        res = play_ring_match(c, st, chat, "ring-floor", max_turns=3)
+        t1 = res["transcript"][1]
+        assert t1["move"] == "accept_below_floor" and t1["package"] == low, t1["move"]
+        assert "responder" not in res["transcript"][2]["table"]["accepted"] and not res["agreement"]
+    ok("15d2 a side cannot accept, or back by re-offering, a package below its own floor")
 
     # WALK by any side ends it for all three; the clock ends with no deal; R = 0
     st = seats()
