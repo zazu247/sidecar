@@ -48,6 +48,7 @@ from llm.prompt_templates import PromptTemplates
 
 from .card_match import (DIALOG_LINES, MAX_TOKENS, RELAY_PROSE_CHARS, SCENARIO_TYPE, learn,
                          parse_card_move, verifier_score)
+from . import reflection
 from .cards import Card, CardError
 from .match import OPP_MANIP_THRESHOLD, OPP_MANIP_WINDOW, Side
 from .perception import pressure_words, read_counterpart
@@ -195,9 +196,13 @@ def play_ring_match(card: Card, seats: Dict[str, Side], chat, match_id: str,
         query = (f"I am the {cs.role}. {card.title}: {card.world[:200]} "
                  + (f'The {opp["role"]} said: "{opp["text"][:200]}". ' if opp else "Opening move. ")
                  + f"My emotion now: {emo['emotion_name']}.")
-        notes = me.retriever.search(query, me.k)
+        # 4b. own past reflections for this moment (earlier matches only; LightMem)
+        qvec = me.retriever.embedder.embed_query(query) if me.reflections is not None else None
+        notes = me.retriever.search(query, me.k, qvec=qvec)
+        past = me.reflections.recall(query, match_id, qvec=qvec) if me.reflections is not None else []
         # 5. one stateless call
         evaluation = evaluation_line(card, cs, read, pressure, mine, theirs, theirs_by)
+        evaluation += reflection.render(past)
         user = PromptTemplates.get_ring_prompt(
             card, key, turn, turns, timeline[-DIALOG_LINES:], emo, evaluation,
             table_text(card, table, key), card.sides[nxt].role)
@@ -244,9 +249,13 @@ def play_ring_match(card: Card, seats: Dict[str, Side], chat, match_id: str,
                  "opp_emotion": read["label"], "opp_read": read,
                  "opp_manip_read": pressure, "evaluation": evaluation,
                  "notes": [{"title": n.title, "score": round(n.score, 3)} for n in notes],
+                 "recalled": [{"id": h.id, "kind": h.meta.get("kind"), "match": h.meta.get("match_id"),
+                               "score": round(h.score, 3)} for h in past],
                  "operator_messages": len(me.operator_messages),
                  "system_chars": len(system), "cache": info}
         history.append(entry)
+        if me.reflections is not None:
+            me.reflections.note_turn(card, key, entry)
         timeline.append(f"- {cs.role}: \"{' '.join(relay_text(card, entry).split())}\"")
         if on_turn:
             on_turn(entry)
@@ -273,4 +282,6 @@ def play_ring_match(card: Card, seats: Dict[str, Side], chat, match_id: str,
     result["scores"] = verifier_score(card, result, seats)
     for key in order:
         learn(card, key, seats[key], result)
+        if seats[key].reflections is not None:
+            seats[key].reflections.close_match(card, key, result)
     return result

@@ -1344,6 +1344,105 @@ def test_state_persists_across_rounds(root):
     ok("14d the base preset keeps character state across runs (reset_at_start: false)")
 
 
+def test_reflection_memory(theta):
+    """Private reflection -> the character's own LightMem (Addi, 2026-12-07):
+    each turn's private read and each match's outcome are stored per slot AND
+    character, recalled into later matches' private line, owner-stamped,
+    decaying in turns, and switchable off."""
+    from character import reflection
+    from character import cards as cl
+    from character import schedule
+    from character.ring_match import play_ring_match
+    from memory.lightmem import MemoryOwnershipError
+    from models.bayesian_multiagent import BayesianTransitionModel
+
+    root = _tmp_root()
+    try:
+        emb = FallbackEmbedder()
+        c = cl.slot_queue("node_c", cl.load_all(), parties=3)[0]
+        P = c.zone()[0]
+
+        def seats(on=True):
+            out = {}
+            for key, n in zip(c.keys, schedule.RING):
+                ch = Character.for_slot(n, root)
+                out[key] = Side(ch, BayesianTransitionModel(), Retriever.load(ch, emb), theta=theta,
+                                k=1, reflections=reflection.open_for(ch, emb, on))
+            return out
+
+        # match 1: B puts a zone package down, nobody takes it, the clock runs out
+        st = seats()
+        replies = ["Let me hear you first.\nOFFER: none", "Here.\nOFFER: " + c.describe(P)] + \
+                  ["Hm.\nOFFER: none"] * 4
+        res = play_ring_match(c, st, ScriptChat(replies), "refl-1", max_turns=6)
+        assert not res["agreement"] and res["turns"] == 6
+        assert all(t["recalled"] == [] for t in res["transcript"]), "nothing to recall in a first match"
+        for key, side in st.items():
+            r = side.reflections
+            assert len(r) == 3 and r.turns == 2, (key, len(r), r.turns)     # 2 turns + 1 match
+            with open(r.store_path, encoding="utf-8") as fh:
+                assert json.load(fh)["owner"] == side.character.owner()
+            assert os.path.dirname(r.dir) == side.character.mem_bank
+            rows = [json.loads(x) for x in open(r.log_path, encoding="utf-8")]
+            assert [x["kind"] for x in rows] == ["turn", "turn", "match"]
+        opener_match = [json.loads(x) for x in open(st["opener"].reflections.log_path, encoding="utf-8")][-1]
+        assert "Best offer I was shown" in opener_match["text"] and "Lesson:" in opener_match["text"]
+        ok("16a each side's private turn reads and its match reflection land in its OWN LightMem "
+           "(mem_banks/<slot>/<character>/reflection/, owner-stamped), clock = its own turns")
+
+        # match 2, fresh Sides (a new run): earlier reflections are recalled into the private line
+        st2 = seats()
+        chat = ScriptChat(["Hm.\nOFFER: none"] * 3)
+        res2 = play_ring_match(c, st2, chat, "refl-2", max_turns=3)
+        first = res2["transcript"][0]
+        assert first["recalled"] and all(h["match"] == "refl-1" for h in first["recalled"]), first["recalled"]
+        assert "From your own past" in chat.users[0] and "From your own past" in first["evaluation"]
+        assert all(h["match"] != "refl-2" for t in res2["transcript"] for h in t["recalled"])
+        ok("16b in a later match each side recalls its own earlier reflections (never the current "
+           "match's) into its private evaluation line; recalled ids are on the turn record")
+
+        # isolation: another slot's store is refused; decay runs on the character's own turns
+        a = Character.for_slot("node_a", root)
+        b = Character.for_slot("node_b", root)
+        rb = reflection.open_for(b, emb, True)
+        os.makedirs(os.path.join(a.mem_bank, "reflection"), exist_ok=True)
+        for f in ("lightmem.json", "clock.json"):
+            shutil.copy(os.path.join(rb.dir, f), os.path.join(a.mem_bank, "reflection", f))
+        try:
+            reflection.open_for(a, emb, True)
+            raise AssertionError("node_a opened node_b's reflections")
+        except (MemoryOwnershipError, OwnershipError):
+            pass
+        e = rb.mem.entries()[0]
+        s0 = rb.mem.strength_of(e)
+        rb.turns += int(reflection.HALF_LIFE_TURNS)
+        assert abs(rb.mem.strength_of(e) - s0 / 2) < 1e-6
+        ok("16c another slot's reflection store is refused; reflections fade by half every "
+           f"{reflection.HALF_LIFE_TURNS:g} of the character's own turns")
+
+        # off switch: no recall, no files
+        shutil.rmtree(os.path.join(a.mem_bank, "reflection"))
+        st3 = seats(on=False)
+        assert all(s.reflections is None for s in st3.values())
+        chat = ScriptChat(["Hm.\nOFFER: none"] * 3)
+        res3 = play_ring_match(c, st3, chat, "refl-3", max_turns=3)
+        assert all("From your own past" not in u for u in chat.users)
+        assert all(t["recalled"] == [] for t in res3["transcript"])
+        assert not os.path.exists(os.path.join(a.mem_bank, "reflection"))
+        saved = os.environ.get(reflection.ENV)
+        os.environ[reflection.ENV] = "0"
+        try:
+            assert reflection.open_for(a, emb) is None
+        finally:
+            if saved is None:
+                os.environ.pop(reflection.ENV, None)
+            else:
+                os.environ[reflection.ENV] = saved
+        ok("16d --no-reflection-memory / EMOMAS_REFLECTION_MEMORY=0: no recall and nothing written")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
     root = _tmp_root()
     try:
@@ -1365,6 +1464,7 @@ def main():
         test_cards(root, theta_synth)
         test_state_persists_across_rounds(root)
         test_ring(root, theta_synth)
+        test_reflection_memory(theta_synth)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"\nALL {len(PASSED)} CHARACTER CHECKS PASSED")

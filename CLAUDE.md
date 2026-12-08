@@ -356,6 +356,20 @@ card turn by turn (`scripts/run_character_match.py`; who speaks when in
   with slot, character_id and version. Swapped back into the same slot it
   resumes; in another slot it starts fresh; a version bump starts fresh; any
   owner mismatch raises `OwnershipError`.
+- **Private reflection memory (Addi, 2026-12-07; `character/reflection.py`).**
+  Each turn's private read (evaluation line + own emotion + own move) and a
+  rule-made match reflection (outcome vs floor, reward, best offer shown, one
+  lesson) go into the character's own LightMem at
+  `mem_banks/<slot>/<character>/reflection/` (`lightmem.json`, `clock.json`,
+  `reflections.jsonl`; owner-stamped, another owner's store is refused).
+  Before each turn the top-k reflections from EARLIER matches are recalled
+  (cosine × strength, reinforced) and appended to that side's private
+  evaluation line; never relayed, not in the RAG index or dataset. Decay is
+  in the character's own turns (half-life 90, `EMOMAS_REFLECTION_HALF_LIFE`).
+  No extra model call and no scoring math change. Card and ring matches only
+  (the debt benchmark path is untouched). On by default;
+  `--no-reflection-memory` or `EMOMAS_REFLECTION_MEMORY=0` turns it off.
+  *Check:* test 16 of `python emomas/character/selftest.py`.
 - **Compose:** each pod mounts only `characters/<its character>` (read-only, at
   `/character`) and `mem_banks/<its slot>/<its character>` (at `/mem_bank`).
   After changing `slots.yaml` run `python scripts/apply_slots.py` (writes the
